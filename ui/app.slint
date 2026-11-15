@@ -1,0 +1,336 @@
+// VibePort's main window. Layout and drawing only; every decision is made in Rust.
+
+import { Theme, Type, Chamfer, TipLayer, Toast, ToastKind } from "@vibeware";
+import { AboutDialog, CheckRow } from "brand.slint";
+import { TopBar } from "topbar.slint";
+import { PortsStrip, PortTable } from "ports.slint";
+import { LocksStrip, HolderTable } from "locks.slint";
+import { ReservedStrip, ReservedTable } from "reserved.slint";
+import { DetailPanel } from "detail.slint";
+import { ConfirmDialog } from "dialogs.slint";
+import { PortRow, PortSummary, PortAnswer, EndpointLine, ProcDetail, HolderRow, LockInfo, RangeLine, ReservedInfo } from "types.slint";
+
+export { PortRow, PortSummary, PortAnswer, EndpointLine, ProcDetail, HolderRow, LockInfo, RangeLine, ReservedInfo }
+
+export struct ToastItem {
+    id: int,
+    text: string,
+    kind: ToastKind,
+    action: string,
+}
+
+export component AppWindow inherits Window {
+    title: "VibePort";
+    icon: @image-url("../assets/app-128.png");
+    preferred-width: 1120px;
+    preferred-height: 720px;
+    min-width: 1040px;
+    min-height: 520px;
+    // The tables' colour: they cover most of the window (one fill per frame, VIBEWARE.md). The
+    // bars and panels draw their own.
+    background: Theme.surface;
+    default-font-family: Type.ui;
+    default-font-size: Type.small;
+    default-font-weight: Type.regular;
+
+    in property <string> version;
+    in property <string> status-left;
+    in property <bool> status-warn;
+    in property <string> status-right;
+    in property <[ToastItem]> toasts;
+    in-out property <bool> about-open;
+    // About's version line and its install check (the controller's words and states).
+    in property <string> about-line;
+    in property <[CheckRow]> check-rows;
+    in property <bool> checking;
+    in property <bool> checked;
+    in-out property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-action;
+    in property <bool> drop-hover;
+    out property <bool> dialog-open: root.about-open || root.confirm-open;
+    // Bumped to hand the keyboard back to the table on screen.
+    property <int> focus-seq;
+
+    // ---- the bar ----
+    in property <int> tab;
+    in-out property <string> filter;
+    in property <bool> filter-invalid;
+    in property <string> filter-tip;
+    in-out property <string> lock-path;
+    in property <bool> lock-path-invalid;
+    in property <bool> paused;
+
+    // ---- Ports ----
+    in property <PortSummary> summary;
+    in property <PortAnswer> answer;
+    in property <bool> opt-listening;
+    in property <bool> opt-loopback;
+    in property <int> opt-family;
+    in property <int> opt-proto;
+    in property <bool> opt-names: true;
+    in property <[PortRow]> rows;
+    in property <string> table-note;
+    in property <int> sort-col;
+    in property <bool> sort-asc: true;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+
+    // ---- Reserved ----
+    in property <ReservedInfo> reserved;
+    in property <[RangeLine]> ranges;
+
+    // ---- Locks ----
+    in property <LockInfo> lock;
+    in property <[HolderRow]> holders;
+    in property <int> lock-scroll-to: -1;
+    in property <int> lock-scroll-seq;
+
+    // ---- the detail ----
+    in property <ProcDetail> detail;
+    in property <[EndpointLine]> endpoints;
+
+    callback toggle-theme();
+    // About: "Check this install" pressed (the controller runs it on a worker, once at a time),
+    // and the website link.
+    callback check-install();
+    callback open-site();
+    callback toast-action(int);
+    callback toast-dismissed(int);
+    callback copy-text(string) -> bool;
+    callback tab-picked(int);
+    callback filter-edited(string);
+    callback pause-clicked();
+    callback toggle(int, int);
+    callback sort(int);
+    callback row-clicked(int);
+    callback holder-clicked(int);
+    callback reveal();
+    callback copy-row() -> bool;
+    callback end-clicked();
+    callback explorer-clicked();
+    callback lock-path-edited(string);
+    callback lock-path-accepted(string);
+    callback browse(bool);
+    callback recheck();
+    callback read-reserved();
+    callback copy-reserved() -> bool;
+    callback confirm-accepted();
+    callback confirm-cancelled();
+    // The last dialog closed: toasts get their full time again.
+    callback dialogs-closed();
+    // A key nothing focused took: Up/Down, Escape, F5, Delete, Ctrl+C. True when Rust used it.
+    callback key(string, bool, bool) -> bool;
+
+    changed dialog-open => {
+        if (!self.dialog-open) {
+            root.focus-seq += 1;
+            root.dialogs-closed();
+        }
+    }
+
+    // Keys that come up from wherever the focus is (buttons, the tables).
+    keys := FocusScope {
+        focus-on-click: false;
+        // The window's key catcher is no Tab stop: a Tab past a dialog's last button must not land
+        // here, where Escape would not reach the dialog (About v2 has three stops; 2026-11-04).
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (root.dialog-open) {
+                return reject;
+            }
+            if (e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                bar.focus-field();
+                return accept;
+            }
+            if (root.key(e.text, e.modifiers.control, e.modifiers.shift)) {
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            bar := TopBar {
+                tab: root.tab;
+                filter <=> root.filter;
+                filter-invalid: root.filter-invalid;
+                filter-tip: root.filter-tip;
+                lock-path <=> root.lock-path;
+                lock-path-invalid: root.lock-path-invalid;
+                paused: root.paused;
+                inert: root.dialog-open;
+                tab-picked(i) => { root.tab-picked(i); }
+                filter-edited(t) => { root.filter-edited(t); }
+                lock-path-edited(t) => { root.lock-path-edited(t); }
+                lock-path-accepted(t) => { root.lock-path-accepted(t); }
+                pause-clicked => { root.pause-clicked(); }
+                toggle-theme => { root.toggle-theme(); }
+                about => { root.about-open = true; }
+            }
+
+            if root.tab == 0: PortsStrip {
+                s: root.summary;
+                answer: root.answer;
+                listening: root.opt-listening;
+                loopback: root.opt-loopback;
+                family: root.opt-family;
+                proto: root.opt-proto;
+                names: root.opt-names;
+                inert: root.dialog-open;
+                toggle(k, v) => { root.toggle(k, v); }
+            }
+            if root.tab == 0: PortTable {
+                vertical-stretch: 1;
+                rows: root.rows;
+                empty-text: root.table-note;
+                sort-col: root.sort-col;
+                sort-asc: root.sort-asc;
+                scroll-to: root.scroll-to;
+                scroll-seq: root.scroll-seq;
+                focus-seq: root.focus-seq;
+                inert: root.dialog-open;
+                sort(c) => { root.sort(c); }
+                row-clicked(i) => { root.row-clicked(i); }
+            }
+
+            if root.tab == 1: ReservedStrip {
+                info: root.reserved;
+                answer: root.answer;
+                inert: root.dialog-open;
+                read-again => { root.read-reserved(); }
+                copy => { root.copy-reserved() }
+            }
+            if root.tab == 1: ReservedTable {
+                vertical-stretch: 1;
+                rows: root.ranges;
+                info: root.reserved;
+                focus-seq: root.focus-seq;
+                inert: root.dialog-open;
+            }
+
+            if root.tab == 2: LocksStrip {
+                info: root.lock;
+                inert: root.dialog-open;
+                browse(f) => { root.browse(f); }
+                recheck => { root.recheck(); }
+            }
+            if root.tab == 2: HolderTable {
+                vertical-stretch: 1;
+                rows: root.holders;
+                info: root.lock;
+                scroll-to: root.lock-scroll-to;
+                scroll-seq: root.lock-scroll-seq;
+                focus-seq: root.focus-seq;
+                inert: root.dialog-open;
+                row-clicked(i) => { root.holder-clicked(i); }
+            }
+
+            DetailPanel {
+                d: root.detail;
+                endpoints: root.endpoints;
+                locks: root.tab == 2;
+                inert: root.dialog-open;
+                reveal => { root.reveal(); }
+                copy-row => { root.copy-row() }
+                end => { root.end-clicked(); }
+                explorer => { root.explorer-clicked(); }
+            }
+
+            // ---- the status line ----
+            Rectangle {
+                height: 26px;
+                background: Theme.bg;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: root.filter-invalid && root.tab != 2 ? root.filter-tip : root.status-left;
+                        font-family: Type.mono;
+                        color: root.status-warn || (root.filter-invalid && root.tab != 2) ? Theme.danger-text : Theme.ink-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.status-right;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Files dragged over the window: where they will land.
+    if root.drop-hover: Rectangle {
+        background: Theme.bg;
+        Chamfer {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
+            cut: Theme.cut;
+            stroke: Theme.accent;
+            stroke-width: 2px;
+            fill: Theme.accent-soft;
+            Text {
+                text: "Drop to see which programs hold it open";
+                font-size: Type.body;
+                font-weight: Type.strong;
+                color: Theme.ink;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Toasts, bottom right, newest at the bottom: above the detail panel when it shows. Behind
+    // an open dialog they stay in sight, out of the Tab order.
+    VerticalLayout {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - (root.detail.shown ? 240px : 40px);
+        width: 380px;
+        height: self.preferred-height;
+        spacing: 8px;
+        for t in root.toasts: Toast {
+            text: t.text;
+            kind: t.kind;
+            action: t.action;
+            inert: root.dialog-open;
+            action-clicked => { root.toast-action(t.id); }
+            dismissed => { root.toast-dismissed(t.id); }
+            copy => { root.copy-text(t.text) }
+        }
+    }
+
+    if root.confirm-open: ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        title: root.confirm-title;
+        text: root.confirm-text;
+        action: root.confirm-action;
+        accepted => { root.confirm-accepted(); }
+        cancelled => { root.confirm-cancelled(); }
+    }
+
+    if root.about-open: AboutDialog {
+        width: root.width;
+        height: root.height;
+        line: root.about-line;
+        rows: root.check-rows;
+        checking: root.checking;
+        checked: root.checked;
+        check => { root.check-install(); }
+        open-site => { root.open-site(); }
+        closed => { root.about-open = false; }
+    }
+
+    TipLayer {
+        width: root.width;
+        height: root.height;
+    }
+}

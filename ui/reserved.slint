@@ -1,0 +1,244 @@
+// The Reserved tab: the port ranges Windows keeps from programs (Hyper-V's NAT, administered
+// exclusions) and the dynamic ranges, with what is in them. It draws; Rust decides.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Icons, Button, CopyButton } from "@vibeware";
+import { Cell, Head, Tile, EmptyNote } from "table.slint";
+import { AnswerTile } from "ports.slint";
+import { RangeLine, ReservedInfo, PortAnswer } from "types.slint";
+
+export component ReservedStrip inherits Rectangle {
+    in property <ReservedInfo> info;
+    in property <PortAnswer> answer;
+    in property <bool> inert;
+    callback read-again();
+    callback copy() -> bool;
+
+    height: 64px;
+    background: Theme.bg;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        if !root.answer.shown: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 200px;
+                Tile { caption: "TCP RESERVED"; value: root.info.tcp; sub: root.info.tcp-sub; mono-value: false; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 200px;
+                Tile { caption: "UDP RESERVED"; value: root.info.udp; sub: root.info.udp-sub; mono-value: false; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 220px;
+                Tile { caption: "TCP DYNAMIC"; value: root.info.tcp-dyn; sub: root.info.tcp-dyn-sub; value-color: root.info.tcp-warn ? Theme.warn-text : Theme.ink; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 220px;
+                Tile { caption: "UDP DYNAMIC"; value: root.info.udp-dyn; sub: root.info.udp-dyn-sub; value-color: root.info.udp-warn ? Theme.warn-text : Theme.ink; }
+            }
+            Rectangle { horizontal-stretch: 0; }
+        }
+        if root.answer.shown: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            AnswerTile { a: root.answer; }
+        }
+        Rectangle { width: 8px; }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Read again";
+                    icon: Icons.refresh;
+                    tooltip: "Ask Windows again (F5)";
+                    enabled: !root.info.busy;
+                    inert: root.inert;
+                    clicked => { root.read-again(); }
+                }
+                CopyButton {
+                    caption: "Copy";
+                    tooltip: "Copy every range and the dynamic ranges (Ctrl+C)";
+                    inert: root.inert;
+                    copy => { root.copy() }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export global RangeCols {
+    out property <length> proto: 48px;
+    out property <length> num: 64px;
+    out property <length> family: 104px;
+    out property <length> kind: 104px;
+    out property <length> spacing: 12px;
+    out property <length> pad: 10px;
+}
+
+// Where each column sits (no layout per row, as on Ports).
+component RangeWidths {
+    in property <length> total;
+    out property <length> x-proto: RangeCols.pad;
+    out property <length> x-from: root.x-proto + RangeCols.proto + RangeCols.spacing;
+    out property <length> x-to: root.x-from + RangeCols.num + RangeCols.spacing;
+    out property <length> x-ports: root.x-to + RangeCols.num + RangeCols.spacing;
+    out property <length> x-family: root.x-ports + RangeCols.num + RangeCols.spacing;
+    out property <length> x-kind: root.x-family + RangeCols.family + RangeCols.spacing;
+    out property <length> x-inuse: root.x-kind + RangeCols.kind + RangeCols.spacing;
+    out property <length> inuse: Math.max(0px, root.total - root.x-inuse - RangeCols.pad);
+}
+
+component RangeRowLine inherits Rectangle {
+    in property <RangeLine> r;
+    in property <length> x-proto;
+    in property <length> x-from;
+    in property <length> x-to;
+    in property <length> x-ports;
+    in property <length> x-family;
+    in property <length> x-kind;
+    in property <length> x-inuse;
+    in property <length> c-inuse;
+    height: Theme.row-h;
+    accessible-role: list-item;
+    accessible-label: root.r.proto + " " + root.r.from + " to " + root.r.to;
+    accessible-description: root.r.a11y;
+    background: root.r.marked ? Theme.accent-soft : transparent;
+    if root.r.marked: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.accent;
+    }
+    Cell { x: root.x-proto; width: RangeCols.proto; height: 100%; text: root.r.proto; color: Theme.ink-2; }
+    Cell { x: root.x-from; width: RangeCols.num; height: 100%; text: root.r.from; color: Theme.ink; horizontal-alignment: right; }
+    Cell { x: root.x-to; width: RangeCols.num; height: 100%; text: root.r.to; color: Theme.ink; horizontal-alignment: right; }
+    Cell { x: root.x-ports; width: RangeCols.num; height: 100%; text: root.r.ports; color: Theme.ink-3; horizontal-alignment: right; }
+    Text {
+        x: root.x-family;
+        width: RangeCols.family;
+        height: 100%;
+        text: root.r.family;
+        font-size: Type.small;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Text {
+        x: root.x-kind;
+        width: RangeCols.kind;
+        height: 100%;
+        text: root.r.kind;
+        font-size: Type.small;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Text {
+        x: root.x-inuse;
+        width: root.c-inuse;
+        height: 100%;
+        text: root.r.inuse;
+        font-size: Type.small;
+        color: Theme.ink;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+export component ReservedTable inherits Rectangle {
+    in property <[RangeLine]> rows;
+    in property <ReservedInfo> info;
+    in property <bool> inert;
+    in property <int> focus-seq;
+
+    // Takes the keyboard when it appears (F5 and Ctrl+C go up to the window).
+    init => { fs.focus(); }
+    changed focus-seq => { fs.focus(); }
+
+    w := RangeWidths { total: list.visible-width; }
+
+    VerticalLayout {
+        Rectangle {
+            height: 24px;
+            Head { x: w.x-proto; width: RangeCols.proto; height: 100%; text: "PROTO"; }
+            Head { x: w.x-from; width: RangeCols.num; height: 100%; text: "FROM"; horizontal-alignment: right; }
+            Head { x: w.x-to; width: RangeCols.num; height: 100%; text: "TO"; horizontal-alignment: right; }
+            Head { x: w.x-ports; width: RangeCols.num; height: 100%; text: "PORTS"; horizontal-alignment: right; }
+            Head { x: w.x-family; width: RangeCols.family; height: 100%; text: "FAMILY"; }
+            Head { x: w.x-kind; width: RangeCols.kind; height: 100%; text: "KIND"; }
+            Head { x: w.x-inuse; width: w.inuse; height: 100%; text: "IN USE BY"; }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            fs := FocusScope {
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Reserved ranges";
+                focus-on-tab-navigation: !root.inert;
+                list := ListView {
+                    for r in root.rows: RangeRowLine {
+                        r: r;
+                        x-proto: w.x-proto;
+                        x-from: w.x-from;
+                        x-to: w.x-to;
+                        x-ports: w.x-ports;
+                        x-family: w.x-family;
+                        x-kind: w.x-kind;
+                        x-inuse: w.x-inuse;
+                        c-inuse: w.inuse;
+                    }
+                }
+            }
+            if root.rows.length == 0 && root.info.empty != "": EmptyNote {
+                width: 100%;
+                height: 100%;
+                text: root.info.empty;
+            }
+        }
+        // What the kinds mean, and a dynamic range moved below the default.
+        if root.info.note != "": VerticalLayout {
+            vertical-stretch: 0;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            Rectangle { height: 6px; }
+            Text {
+                text: root.info.note;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                wrap: word-wrap;
+                min-height: self.preferred-height; // in an `if` (Slint 1.18.1 measures it as one line)
+            }
+        }
+    }
+}

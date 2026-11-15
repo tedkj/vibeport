@@ -1,0 +1,239 @@
+// The detail panel: the selected process (Ports: the selected row's; Locks: the selected
+// holder), its facts, its endpoints or what it holds, and what can be done to it.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Icons, Button, ButtonKind, SectionLabel, TipArea, CopyButton } from "@vibeware";
+import { AppIcons } from "app-icons.slint";
+import { ProcDetail, EndpointLine } from "types.slint";
+
+// One fact: a mono caption and its value (elided; the whole text on hover).
+component Fact inherits HorizontalLayout {
+    in property <string> caption;
+    in property <string> value;
+    in property <bool> mono: true;
+    height: 20px;
+    spacing: 10px;
+    accessible-role: text;
+    accessible-label: root.caption;
+    accessible-value: root.value;
+    Text {
+        width: 104px;
+        text: root.caption;
+        font-family: Type.mono;
+        font-size: Type.small;
+        color: Theme.ink-3;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        t := Text {
+            width: 100%;
+            height: 100%;
+            text: root.value;
+            font-family: root.mono ? Type.mono : Type.ui;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        // The whole text when it is cut short.
+        if t.preferred-width > self.width: TipArea {
+            tooltip: root.value;
+        }
+    }
+}
+
+export component DetailPanel inherits Rectangle {
+    in property <ProcDetail> d;
+    in property <[EndpointLine]> endpoints;
+    in property <bool> locks;
+    in property <bool> inert;
+    callback reveal();
+    callback copy-row() -> bool;
+    callback end();
+    callback explorer();
+
+    height: root.d.shown ? 200px : 0px;
+    visible: root.d.shown;
+    background: Theme.bg;
+    accessible-role: groupbox;
+    accessible-label: "Detail";
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    if root.d.shown: VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        // Who it is, and what can be done.
+        HorizontalLayout {
+            height: Theme.control-h;
+            spacing: 10px;
+            Text {
+                text: root.d.name;
+                font-size: Type.body;
+                font-weight: Type.strong;
+                color: Theme.ink;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 40px;
+            }
+            Text {
+                text: root.d.pid;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+            }
+            if root.d.badge != "": Text {
+                text: root.d.badge;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: root.d.badge == "exited" ? Theme.warn-text : Theme.ink-3;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "Show in Explorer";
+                icon: Icons.folder-open;
+                kind: ButtonKind.ghost;
+                tooltip: "Show its program file in Explorer";
+                enabled: root.d.can-reveal;
+                inert: root.inert;
+                clicked => { root.reveal(); }
+            }
+            CopyButton {
+                caption: root.locks ? "Copy" : "Copy row";
+                tooltip: root.locks ? "Copy who holds what (Ctrl+C)" : "Copy the selected row (Ctrl+C)";
+                enabled: root.d.can-copy;
+                inert: root.inert;
+                copy => { root.copy-row() }
+            }
+            if root.d.close-shown: Button {
+                text: "Close connection";
+                icon: AppIcons.unlink;
+                kind: ButtonKind.ghost;
+                label: "Close connection, needs admin";
+                tooltip: root.d.close-tip;
+                enabled: false;
+                inert: root.inert;
+            }
+            if root.d.explorer: Button {
+                text: "Restart Explorer";
+                icon: Icons.refresh;
+                tooltip: "End Explorer and start it again: the usual cure when it holds a file";
+                enabled: root.d.explorer-enabled;
+                inert: root.inert;
+                clicked => { root.explorer(); }
+            }
+            Button {
+                text: "End process";
+                icon: AppIcons.end;
+                kind: ButtonKind.secondary;
+                tooltip: root.d.end-tip;
+                enabled: root.d.end-enabled;
+                inert: root.inert;
+                clicked => { root.end(); }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 24px;
+            // The facts.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                if root.d.note != "": Text {
+                    text: root.d.note;
+                    font-size: Type.small;
+                    color: Theme.ink-2;
+                    wrap: word-wrap;
+                    min-height: self.preferred-height; // in `if` rows (Slint 1.18.1 measures them as one line)
+                }
+                if root.d.note == "": Fact { caption: "PATH"; value: root.d.path; }
+                if root.d.note == "": Fact { caption: "COMMAND LINE"; value: root.d.cmdline; }
+                if root.d.note == "": Fact { caption: "STARTED"; value: root.d.started; }
+                if root.d.note == "": Fact { caption: "USER"; value: root.d.user; }
+                Rectangle { vertical-stretch: 1; }
+            }
+            // Ports: every endpoint it owns. Locks: what it holds.
+            if !root.locks: VerticalLayout {
+                width: 420px;
+                spacing: 2px;
+                HorizontalLayout {
+                    SectionLabel { text: root.d.endpoints-title; horizontal-stretch: 1; }
+                    if root.d.endpoints-more != "": Text {
+                        text: "  " + root.d.endpoints-more;
+                        font-family: Type.mono;
+                        font-size: Type.small;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for e in root.endpoints: Rectangle {
+                        height: 20px;
+                        accessible-role: list-item;
+                        accessible-label: e.proto + " " + e.local;
+                        accessible-description: (e.remote != "" ? "to " + e.remote + " " : "") + e.state + (e.closed ? " closed" : "");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                width: 44px;
+                                text: e.proto;
+                                font-family: Type.mono;
+                                font-size: Type.small;
+                                color: Theme.ink-3;
+                                vertical-alignment: center;
+                                accessible-role: none;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: e.remote != "" ? e.local + " → " + e.remote : e.local;
+                                font-family: Type.mono;
+                                font-size: Type.small;
+                                color: e.closed ? Theme.ink-3 : Theme.ink-2;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            Text {
+                                width: 92px;
+                                text: e.state;
+                                font-family: Type.mono;
+                                font-size: Type.small;
+                                color: Theme.ink-3;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                accessible-role: none;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.locks: VerticalLayout {
+                width: 420px;
+                spacing: 4px;
+                SectionLabel { text: "HOLDS"; }
+                Text {
+                    text: root.d.holds;
+                    font-family: Type.mono;
+                    font-size: Type.small;
+                    color: Theme.ink-2;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-stretch: 1;
+                }
+            }
+        }
+    }
+}

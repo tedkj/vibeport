@@ -1,0 +1,34 @@
+// The confirm before an action that cannot be undone (End process, Restart Explorer).
+
+import { Theme, Type, Button, ButtonKind, Dialog } from "@vibeware";
+
+export component ConfirmDialog {
+    in property <string> title;
+    in property <string> text;
+    in property <string> action;
+    callback accepted();
+    callback cancelled();
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: root.title;
+        dialog-width: 440px;
+        // Enter does not end a process: only a click or the focused button does (copy-ux M2).
+        enter-accepts: false;
+        cancelled => { root.cancelled(); }
+        accepted => { root.accepted(); }
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            font-size: Type.small;
+            color: Theme.ink-2;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancel"; kind: ButtonKind.ghost; clicked => { root.cancelled(); } }
+            Button { text: root.action; kind: ButtonKind.danger; clicked => { root.accepted(); } }
+        }
+    }
+}

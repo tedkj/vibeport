@@ -1,0 +1,405 @@
+// The Ports tab: the summary strip (or the answer to "what's on port N?") with the quick toggles,
+// and the table of every endpoint. It draws; Rust decides.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Chamfer, Checkbox, Segmented } from "@vibeware";
+import { Cell, Head, SortHead, Tile, EmptyNote } from "table.slint";
+import { PortRow, PortSummary, PortAnswer } from "types.slint";
+
+// The answer: which process has the port, and how it was started; whether Windows keeps it.
+export component AnswerTile inherits Chamfer {
+    in property <PortAnswer> a;
+    fill: Theme.surface;
+    stroke: root.a.warn ? Theme.warn : root.a.none ? Theme.line : Theme.accent;
+    height: 52px;
+    accessible-role: text;
+    accessible-label: root.a.title;
+    accessible-value: root.a.main;
+    accessible-description: root.a.verdict != "" ? root.a.verdict + ". " + root.a.sub : root.a.sub;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        HorizontalLayout {
+            height: 16px;
+            spacing: 12px;
+            Text {
+                text: root.a.title;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: root.a.warn ? Theme.warn-text : root.a.none ? Theme.ink-3 : Theme.accent;
+                vertical-alignment: center;
+                min-width: self.preferred-width;
+                accessible-role: none;
+            }
+            Text {
+                text: root.a.verdict;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: root.a.warn ? Theme.warn-text : Theme.ink-3;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+        }
+        Text {
+            height: 18px;
+            text: root.a.main;
+            font-size: Type.body;
+            font-weight: Type.strong;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        Text {
+            height: 16px;
+            text: root.a.sub;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+}
+
+export component PortsStrip inherits Rectangle {
+    in property <PortSummary> s;
+    in property <PortAnswer> answer;
+    in property <bool> listening;
+    in property <bool> loopback;
+    in property <int> family;
+    in property <int> proto;
+    in property <bool> names;
+    in property <bool> inert;
+    // kind: 0 listening only, 1 hide loopback, 2 family, 3 protocol, 4 names; value 0/1 or the option.
+    callback toggle(int, int);
+
+    height: 64px;
+    background: Theme.bg;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        if !root.answer.shown: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 200px;
+                Tile { caption: "LISTENING"; value: root.s.listening; sub: root.s.listening-sub; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 200px;
+                Tile { caption: "ESTABLISHED"; value: root.s.established; sub: root.s.established-sub; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 200px;
+                Tile { caption: "PROCESSES"; value: root.s.processes; sub: root.s.processes-sub; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                max-width: 220px;
+                Tile { caption: "TCP / UDP"; value: root.s.tcpudp; sub: root.s.tcpudp-sub; }
+            }
+            Rectangle { horizontal-stretch: 0; }
+        }
+        if root.answer.shown: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            AnswerTile { a: root.answer; }
+        }
+        Rectangle { width: 8px; }
+        // The quick toggles: what the table shows (the tiles always count everything).
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: end;
+                Checkbox {
+                    text: "Listening only";
+                    checked: root.listening;
+                    controlled: true;
+                    inert: root.inert;
+                    toggled(v) => { root.toggle(0, v ? 1 : 0); }
+                }
+                Checkbox {
+                    text: "Hide loopback";
+                    checked: root.loopback;
+                    controlled: true;
+                    inert: root.inert;
+                    toggled(v) => { root.toggle(1, v ? 1 : 0); }
+                }
+                Checkbox {
+                    text: "Remote names";
+                    checked: root.names;
+                    controlled: true;
+                    inert: root.inert;
+                    toggled(v) => { root.toggle(4, v ? 1 : 0); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Segmented {
+                    label: "Address family";
+                    options: ["v4 + v6", "IPv4", "IPv6"];
+                    selected: root.family;
+                    controlled: true;
+                    inert: root.inert;
+                    changed(i) => { root.toggle(2, i); }
+                }
+                Segmented {
+                    label: "Protocol";
+                    options: ["TCP + UDP", "TCP", "UDP"];
+                    selected: root.proto;
+                    controlled: true;
+                    inert: root.inert;
+                    changed(i) => { root.toggle(3, i); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+// Column widths from the table's width: fixed ones for the short columns, the rest shared out
+// (so every row lines up, whatever its texts).
+export global PortCols {
+    out property <length> pid: 56px;
+    out property <length> proto: 48px;
+    out property <length> port: 96px;
+    out property <length> state: 96px;
+    out property <length> spacing: 8px;
+    out property <length> pad: 10px;
+    out property <length> gap: 6px;
+}
+
+// Where each column sits. The rows and the head place their cells at these x positions (no
+// layout): widths that follow the table's width cannot feed back into its minimum size.
+component Widths {
+    in property <length> total;
+    out property <length> flex: Math.max(0px, root.total - 2 * PortCols.pad - 8 * PortCols.spacing - PortCols.gap - PortCols.pid - PortCols.proto - 2 * PortCols.port - PortCols.state);
+    out property <length> name: Math.floor(root.flex * 0.25 / 1px) * 1px;
+    out property <length> laddr: Math.floor(root.flex * 0.22 / 1px) * 1px;
+    out property <length> raddr: Math.floor(root.flex * 0.25 / 1px) * 1px;
+    out property <length> rname: root.flex - root.name - root.laddr - root.raddr;
+    out property <length> x-name: PortCols.pad;
+    out property <length> x-pid: root.x-name + root.name + PortCols.spacing;
+    // A right-aligned PID would touch the left-aligned protocol: a little more room after it.
+    out property <length> x-proto: root.x-pid + PortCols.pid + PortCols.spacing + PortCols.gap;
+    out property <length> x-laddr: root.x-proto + PortCols.proto + PortCols.spacing;
+    out property <length> x-lport: root.x-laddr + root.laddr + PortCols.spacing;
+    out property <length> x-raddr: root.x-lport + PortCols.port + PortCols.spacing;
+    out property <length> x-rport: root.x-raddr + root.raddr + PortCols.spacing;
+    out property <length> x-state: root.x-rport + PortCols.port + PortCols.spacing;
+    out property <length> x-rname: root.x-state + PortCols.state + PortCols.spacing;
+}
+
+component PortCell inherits HorizontalLayout {
+    in property <string> port;
+    in property <string> svc;
+    in property <color> ink;
+    in property <color> svc-ink;
+    spacing: 6px;
+    Cell {
+        text: root.port;
+        color: root.ink;
+        min-width: self.preferred-width;
+    }
+    if root.svc != "": Text {
+        text: root.svc;
+        font-size: Type.small;
+        color: root.svc-ink;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+        accessible-role: none;
+    }
+}
+
+component PortLine inherits Rectangle {
+    in property <PortRow> r;
+    in property <length> x-name;
+    in property <length> x-pid;
+    in property <length> x-proto;
+    in property <length> x-laddr;
+    in property <length> x-lport;
+    in property <length> x-raddr;
+    in property <length> x-rport;
+    in property <length> x-state;
+    in property <length> x-rname;
+    in property <length> c-name;
+    in property <length> c-laddr;
+    in property <length> c-raddr;
+    in property <length> c-rname;
+    callback clicked();
+    height: Theme.row-h;
+    accessible-role: list-item;
+    accessible-label: root.r.name + " " + root.r.pid;
+    accessible-description: root.r.a11y;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.r.selected;
+    accessible-action-default => { root.clicked(); }
+
+    property <bool> closed: root.r.mark == 3;
+    property <color> ink: root.closed ? Theme.ink-3 : Theme.ink-2;
+    property <color> quiet: Theme.ink-3;
+
+    background: root.r.selected || root.r.mark == 1 ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : transparent;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    if root.r.selected: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.accent;
+    }
+    Text {
+        x: root.x-name;
+        width: root.c-name;
+        height: 100%;
+        text: root.r.name;
+        font-size: Type.small;
+        color: root.closed ? Theme.ink-3 : Theme.ink;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Cell { x: root.x-pid; width: PortCols.pid; height: 100%; text: root.r.pid; color: root.quiet; horizontal-alignment: right; }
+    Cell { x: root.x-proto; width: PortCols.proto; height: 100%; text: root.r.proto; color: root.ink; }
+    Cell { x: root.x-laddr; width: root.c-laddr; height: 100%; text: root.r.laddr; color: root.ink; }
+    PortCell { x: root.x-lport; width: PortCols.port; height: 100%; port: root.r.lport; svc: root.r.lsvc; ink: root.closed ? Theme.ink-3 : Theme.ink; svc-ink: root.quiet; }
+    Cell { x: root.x-raddr; width: root.c-raddr; height: 100%; text: root.r.raddr; color: root.ink; }
+    PortCell { x: root.x-rport; width: PortCols.port; height: 100%; port: root.r.rport; svc: root.r.rsvc; ink: root.ink; svc-ink: root.quiet; }
+    Cell {
+        x: root.x-state;
+        width: PortCols.state;
+        height: 100%;
+        text: root.r.state;
+        color: root.closed ? Theme.ink-3 : root.r.mark == 2 ? Theme.accent : root.r.state == "LISTEN" ? Theme.ink : Theme.ink-2;
+    }
+    Text {
+        x: root.x-rname;
+        width: root.c-rname;
+        height: 100%;
+        text: root.r.rname;
+        font-size: Type.small;
+        color: root.quiet;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+export component PortTable inherits Rectangle {
+    in property <[PortRow]> rows;
+    in property <string> empty-text;
+    in property <int> sort-col;
+    in property <bool> sort-asc;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+    in property <bool> inert;
+    // Bumped when the table should take the keyboard (a dialog closed).
+    in property <int> focus-seq;
+    callback sort(int);
+    callback row-clicked(int);
+
+    // Keys the list has no use for go up to the window (Up/Down, Delete, Ctrl+C, F5...).
+    // Takes the keyboard when it appears (at start, on a tab switch: the old table's focus
+    // went with it).
+    init => { fs.focus(); }
+    changed focus-seq => { fs.focus(); }
+
+    changed scroll-seq => { later.running = true; }
+    // Deferred a tick: the list lays new rows out first (VIBEWARE.md).
+    later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (root.scroll-to >= 0) {
+                let top = root.scroll-to * Theme.row-h;
+                if (top < -list.content-y) {
+                    list.content-y = -top;
+                } else if (top + Theme.row-h > -list.content-y + list.visible-height) {
+                    list.content-y = -(top + Theme.row-h - list.visible-height);
+                }
+            }
+        }
+    }
+
+    w := Widths { total: list.visible-width; }
+
+    VerticalLayout {
+        Rectangle {
+            height: 24px;
+            SortHead { x: w.x-name; width: w.name; height: 100%; text: "PROCESS"; inert: root.inert; active: root.sort-col == 0; asc: root.sort-asc; clicked => { root.sort(0); } }
+            SortHead { x: w.x-pid; width: PortCols.pid; height: 100%; text: "PID"; right: true; inert: root.inert; active: root.sort-col == 1; asc: root.sort-asc; clicked => { root.sort(1); } }
+            SortHead { x: w.x-proto; width: PortCols.proto; height: 100%; text: "PROTO"; inert: root.inert; active: root.sort-col == 2; asc: root.sort-asc; clicked => { root.sort(2); } }
+            SortHead { x: w.x-laddr; width: w.laddr; height: 100%; text: "LOCAL"; inert: root.inert; active: root.sort-col == 3; asc: root.sort-asc; clicked => { root.sort(3); } }
+            SortHead { x: w.x-lport; width: PortCols.port; height: 100%; text: "PORT"; label: "Sort by LOCAL PORT"; inert: root.inert; active: root.sort-col == 4; asc: root.sort-asc; clicked => { root.sort(4); } }
+            SortHead { x: w.x-raddr; width: w.raddr; height: 100%; text: "REMOTE"; inert: root.inert; active: root.sort-col == 5; asc: root.sort-asc; clicked => { root.sort(5); } }
+            SortHead { x: w.x-rport; width: PortCols.port; height: 100%; text: "PORT"; label: "Sort by REMOTE PORT"; inert: root.inert; active: root.sort-col == 6; asc: root.sort-asc; clicked => { root.sort(6); } }
+            SortHead { x: w.x-state; width: PortCols.state; height: 100%; text: "STATE"; inert: root.inert; active: root.sort-col == 7; asc: root.sort-asc; clicked => { root.sort(7); } }
+            SortHead { x: w.x-rname; width: w.rname; height: 100%; text: "REMOTE NAME"; inert: root.inert; active: root.sort-col == 8; asc: root.sort-asc; clicked => { root.sort(8); } }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            fs := FocusScope {
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Endpoints";
+                focus-on-tab-navigation: !root.inert;
+                list := ListView {
+                    for r in root.rows: PortLine {
+                        r: r;
+                        x-name: w.x-name;
+                        x-pid: w.x-pid;
+                        x-proto: w.x-proto;
+                        x-laddr: w.x-laddr;
+                        x-lport: w.x-lport;
+                        x-raddr: w.x-raddr;
+                        x-rport: w.x-rport;
+                        x-state: w.x-state;
+                        x-rname: w.x-rname;
+                        c-name: w.name;
+                        c-laddr: w.laddr;
+                        c-raddr: w.raddr;
+                        c-rname: w.rname;
+                        clicked => {
+                            fs.focus();
+                            root.row-clicked(r.id);
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0 && root.empty-text != "": EmptyNote {
+                width: 100%;
+                height: 100%;
+                text: root.empty-text;
+            }
+        }
+    }
+}

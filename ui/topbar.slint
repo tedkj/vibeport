@@ -1,0 +1,138 @@
+// The top bar: the tabs, the filter (Ports and Reserved) or the Locks path, Pause, theme, About.
+
+import { Theme, Type, Icons, IconButton, Segmented, Field } from "@vibeware";
+import { Brand } from "brand.slint";
+import { AppIcons } from "app-icons.slint";
+
+export component TopBar inherits Rectangle {
+    in property <int> tab;
+    in-out property <string> filter;
+    in property <bool> filter-invalid;
+    in property <string> filter-tip;
+    in-out property <string> lock-path;
+    in property <bool> lock-path-invalid;
+    in property <bool> paused;
+    in property <bool> inert;
+    callback tab-picked(int);
+    callback filter-edited(string);
+    callback lock-path-edited(string);
+    callback lock-path-accepted(string);
+    callback pause-clicked();
+    callback toggle-theme();
+    callback about();
+
+    height: 48px;
+    background: Theme.bg;
+
+    public function focus-field() {
+        if (root.tab != 2) {
+            filter-field.focus-input();
+        } else {
+            path-field.focus-input();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        Brand {}
+        Rectangle { width: 10px; }
+        VerticalLayout {
+            alignment: center;
+            Segmented {
+                label: "View";
+                options: ["Ports", "Reserved", "Locks"];
+                selected: root.tab;
+                controlled: true;
+                inert: root.inert;
+                changed(i) => { root.tab-picked(i); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            min-width: 240px;
+            max-width: 520px;
+            filter-field := Field {
+                visible: root.tab != 2;
+                height: root.tab != 2 ? Theme.control-h : 0px;
+                label: "FILTER";
+                a11y-name: "Filter";
+                placeholder: "name, port, address  ·  :443  ·  pid:1234";
+                mono: true;
+                text <=> root.filter;
+                invalid: root.filter-invalid;
+                inert: root.inert || root.tab == 2;
+                edited(t) => { root.filter-edited(t); }
+                // Escape clears the filter and goes no further; with nothing to clear it goes
+                // on (the selection is let go).
+                escaped => {
+                    if (self.text == "") {
+                        return false;
+                    }
+                    self.text = "";
+                    root.filter-edited("");
+                    true
+                }
+            }
+            path-field := Field {
+                visible: root.tab == 2;
+                height: root.tab == 2 ? Theme.control-h : 0px;
+                label: "PATH";
+                a11y-name: "Path";
+                placeholder: "paste a path, or drop a file or folder on the window";
+                mono: true;
+                text <=> root.lock-path;
+                invalid: root.lock-path-invalid;
+                inert: root.inert || root.tab != 2;
+                edited(t) => { root.lock-path-edited(t); }
+                accepted(t) => { root.lock-path-accepted(t); }
+            }
+        }
+        Rectangle { horizontal-stretch: 0; width: 4px; }
+        if root.tab == 0: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.paused ? AppIcons.play : Icons.pause;
+                label: root.paused ? "Resume" : "Pause";
+                tooltip: root.paused ? "Resume the refresh" : "Pause the refresh (F5 still looks once)";
+                active: root.paused;
+                inert: root.inert;
+                clicked => { root.pause-clicked(); }
+            }
+        }
+        // Takes what the field leaves (the field stops growing at its maximum).
+        Rectangle { horizontal-stretch: 0.01; }
+        Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.theme;
+                label: "Theme";
+                tooltip: Theme.dark ? "Light theme" : "Dark theme";
+                inert: root.inert;
+                clicked => { root.toggle-theme(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.info;
+                label: "About";
+                tooltip: "About VibePort";
+                inert: root.inert;
+                clicked => { root.about(); }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}

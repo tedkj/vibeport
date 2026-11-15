@@ -1,0 +1,156 @@
+// What the two tables share: cells, the column heads (sortable ones are Tab stops, as in VibeFTP's
+// panes) and the tile of the strips under the bar.
+
+import { Theme, Type, Icons, Icon, Chamfer, TipArea } from "@vibeware";
+
+// A text inside a row: never a node of its own (one accessibility node per row, VIBEWARE.md).
+export component Cell inherits Text {
+    font-family: Type.mono;
+    font-size: Type.small;
+    color: Theme.ink-2;
+    vertical-alignment: center;
+    overflow: elide;
+    accessible-role: none;
+}
+
+export component Head inherits Text {
+    font-family: Type.mono;
+    font-size: Type.small;
+    color: Theme.ink-3;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+export component SortHead inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> asc;
+    in property <bool> right;
+    in property <bool> inert;
+    in property <string> label: "Sort by " + root.text;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    border-width: fs.has-focus ? 1px : 0;
+    border-color: Theme.focus;
+    fs := FocusScope {
+        focus-on-tab-navigation: !root.inert;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (!root.inert && (e.text == Key.Return || e.text == " ")) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        alignment: root.right ? end : start;
+        spacing: 2px;
+        Text {
+            text: root.text;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: sta.has-hover || root.active ? Theme.ink-2 : Theme.ink-3;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.active: VerticalLayout {
+            alignment: center;
+            Icon {
+                path: root.asc ? Icons.chevron-up : Icons.chevron-down;
+                tint: Theme.ink-3;
+            }
+        }
+    }
+    sta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A number tile, VibeFTP's look: caption, value, a quiet line beside it.
+export component Tile inherits Chamfer {
+    in property <string> caption;
+    in property <string> value;
+    in property <string> sub;
+    in property <bool> mono-value: true;
+    in property <color> value-color: Theme.ink;
+    fill: Theme.surface;
+    stroke: Theme.line;
+    height: 44px;
+    // One node per tile: "Listening, 41, 30 tcp · 11 udp".
+    accessible-role: text;
+    accessible-label: root.caption;
+    accessible-value: root.value;
+    accessible-description: root.sub;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.caption;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            overflow: elide;
+            accessible-role: none;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.value;
+                font-family: root.mono-value ? Type.mono : Type.ui;
+                font-size: Type.body;
+                font-weight: Type.strong;
+                color: root.value-color;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+// The text a table shows when it has no rows, centred, with optional lines under it.
+export component EmptyNote inherits VerticalLayout {
+    in property <string> text;
+    in property <string> lines;
+    alignment: center;
+    spacing: 8px;
+    padding: 24px;
+    // Shown through `if`: Slint 1.18.1 measures such a row as one line, so each wrapped Text
+    // floors its own height.
+    Text {
+        text: root.text;
+        horizontal-alignment: center;
+        font-size: Type.small;
+        color: Theme.ink-2;
+        wrap: word-wrap;
+        min-height: self.preferred-height;
+    }
+    if root.lines != "": HorizontalLayout {
+        alignment: center;
+        Text {
+            max-width: 560px;
+            text: root.lines;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+        }
+    }
+}

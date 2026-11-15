@@ -1,0 +1,134 @@
+// The rows and records Rust hands the window. Every string is formatted in Rust; the .slint files
+// only lay them out.
+
+// One endpoint of the Ports table.
+export struct PortRow {
+    id: int,            // the row's place in this frame (what a click hands back)
+    name: string,       // the process' image name, "(no process)", "(exited)"
+    pid: string,
+    proto: string,      // "TCP", "UDP"
+    laddr: string,
+    lport: string,
+    lsvc: string,       // the well-known name of the local port ("https"), or ""
+    raddr: string,
+    rport: string,
+    rsvc: string,
+    state: string,      // "LISTEN", "ESTABLISHED"... ("" for UDP)
+    rname: string,      // reverse DNS of the remote address, or ""
+    mark: int,          // 0 steady, 1 new (3 s), 2 state changed (3 s), 3 closed (lingers 3 s)
+    selected: bool,
+    a11y: string,       // what a screen reader says about the row
+}
+
+export struct PortSummary {
+    listening: string,
+    listening-sub: string,
+    established: string,
+    established-sub: string,
+    processes: string,
+    processes-sub: string,
+    tcpudp: string,
+    tcpudp-sub: string,
+}
+
+// "What's on port N?": the filter is one port.
+export struct PortAnswer {
+    shown: bool,
+    title: string,      // "PORT 8080"
+    main: string,       // "node.exe (PID 4312) listens on TCP 127.0.0.1"
+    sub: string,        // its command line, or why not
+    none: bool,         // nothing uses it
+    verdict: string,    // "TCP reserved · UDP free" (is it usable?)
+    warn: bool,         // Windows reserves it for TCP or UDP
+}
+
+// One range of the Reserved table.
+export struct RangeLine {
+    proto: string,      // "TCP", "UDP"
+    from: string,
+    to: string,
+    ports: string,      // how many
+    family: string,     // "IPv4 + IPv6", "IPv4", "IPv6"
+    kind: string,       // "administered", "runtime"
+    inuse: string,      // processes with a port in it: "System", "node.exe +2"
+    marked: bool,       // holds the port the filter asks about
+    a11y: string,
+}
+
+// The Reserved strip and the words around its table.
+export struct ReservedInfo {
+    tcp: string,        // "5 ranges", "unknown", "…"
+    tcp-sub: string,    // "163 ports"
+    udp: string,
+    udp-sub: string,
+    tcp-dyn: string,    // "49152-65535"
+    tcp-dyn-sub: string,// "16384 ports"
+    udp-dyn: string,
+    udp-dyn-sub: string,
+    tcp-warn: bool,     // the TCP dynamic range starts below 49152
+    udp-warn: bool,
+    busy: bool,         // a read runs
+    note: string,       // under the table: what the kinds mean, the dynamic range warning
+    empty: string,      // the table's empty text
+}
+
+// One line of the detail panel's endpoint list.
+export struct EndpointLine {
+    proto: string,
+    local: string,
+    remote: string,
+    state: string,
+    closed: bool,
+}
+
+// The detail panel: one process (Ports: the selected row's; Locks: the selected holder).
+export struct ProcDetail {
+    shown: bool,
+    name: string,
+    pid: string,
+    badge: string,      // "service Spooler", "administrator", "exited"
+    note: string,       // instead of path and command line: what PID 0 or 4 is
+    path: string,
+    cmdline: string,
+    started: string,
+    user: string,
+    holds: string,      // Locks: what it holds ("C:\...\report.xlsx", "3 files: a, b, c")
+    endpoints-title: string,
+    endpoints-more: string,
+    can-reveal: bool,
+    can-copy: bool,
+    end-enabled: bool,
+    end-tip: string,
+    explorer: bool,     // Locks: the holder is Explorer (Restart Explorer)
+    explorer-enabled: bool, // not while an action runs
+    close-shown: bool,  // Ports: a TCP connection is selected (Close connection, disabled)
+    close-tip: string,
+}
+
+// One holder in the Locks table.
+export struct HolderRow {
+    id: int,
+    name: string,
+    pid: string,
+    kind: string,       // "app", "service", "Explorer", "console"...
+    app: string,        // the Restart Manager's name for it, or the service's
+    holds: string,
+    selected: bool,
+    a11y: string,
+}
+
+// The Locks strip: what was checked and what came of it.
+export struct LockInfo {
+    state: int,         // 0 nothing checked yet, 1 checking, 2 checked, 3 could not check
+    name: string,       // the file or folder's name
+    folder: string,     // where it is
+    kind: string,       // "FILE", "FOLDER"
+    holders: string,
+    holders-sub: string,
+    files: string,
+    files-sub: string,
+    checked: string,    // "14:03:11"
+    message: string,    // the table's empty text: "Checking…", "Nothing holds report.xlsx open."
+    reasons: string,    // when nothing holds it: the likely reasons a delete still fails, one per line
+    note: string,       // "Checked the first 2000 files of the folder."
+}

@@ -1,0 +1,293 @@
+// The Locks tab: what was checked (or how to start), and the processes holding it open.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Icons, Button, ButtonKind, Kbd } from "@vibeware";
+import { Cell, Head, Tile, EmptyNote } from "table.slint";
+import { HolderRow, LockInfo } from "types.slint";
+
+export component LocksStrip inherits Rectangle {
+    in property <LockInfo> info;
+    in property <bool> inert;
+    callback browse(bool);
+    callback recheck();
+
+    height: 64px;
+    background: Theme.bg;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        if root.info.state == 0: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: "Drop a file or folder on this window, or paste its path above and press";
+                font-size: Type.small;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 120px;
+            }
+            Kbd { text: "Enter"; }
+            Text {
+                text: "to see which programs hold it open. No admin rights needed.";
+                font-size: Type.small;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 60px;
+                horizontal-stretch: 1;
+            }
+        }
+        if root.info.state != 0: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 160px;
+                Tile {
+                    caption: root.info.kind != "" ? root.info.kind : root.info.state == 3 ? "NOT CHECKED" : "CHECKING";
+                    value: root.info.name;
+                    sub: root.info.folder;
+                    mono-value: false;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                width: 150px;
+                Tile {
+                    caption: "HOLDERS";
+                    value: root.info.state == 2 ? root.info.holders : "—";
+                    sub: root.info.state == 2 ? root.info.holders-sub : "";
+                    value-color: root.info.state == 2 && root.info.holders != "0" ? Theme.warn-text : Theme.ink;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                width: 150px;
+                Tile {
+                    caption: "FILES";
+                    value: root.info.state == 2 ? root.info.files : "—";
+                    sub: root.info.state == 2 ? root.info.files-sub : "";
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                width: 110px;
+                Tile {
+                    caption: "CHECKED";
+                    value: root.info.state == 2 ? root.info.checked : root.info.state == 1 ? "…" : "—";
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.info.state != 0: Button {
+                    text: "Re-check";
+                    icon: Icons.refresh;
+                    tooltip: "Check it again (F5)";
+                    enabled: root.info.state != 1;
+                    inert: root.inert;
+                    clicked => { root.recheck(); }
+                }
+                Button {
+                    text: "File…";
+                    icon: Icons.file;
+                    tooltip: "Pick a file to check";
+                    inert: root.inert;
+                    clicked => { root.browse(false); }
+                }
+                Button {
+                    text: "Folder…";
+                    icon: Icons.folder;
+                    tooltip: "Pick a folder to check (its first 2000 files)";
+                    inert: root.inert;
+                    clicked => { root.browse(true); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export global LockCols {
+    out property <length> pid: 64px;
+    out property <length> kind: 80px;
+    out property <length> spacing: 8px;
+    out property <length> pad: 10px;
+}
+
+component LockWidths {
+    in property <length> total;
+    out property <length> flex: Math.max(0px, root.total - 2 * LockCols.pad - 4 * LockCols.spacing - 6px - LockCols.pid - LockCols.kind);
+    out property <length> name: Math.floor(root.flex * 0.28 / 1px) * 1px;
+    out property <length> app: Math.floor(root.flex * 0.30 / 1px) * 1px;
+    out property <length> holds: root.flex - root.name - root.app;
+    out property <length> x-name: LockCols.pad;
+    out property <length> x-pid: root.x-name + root.name + LockCols.spacing;
+    out property <length> x-kind: root.x-pid + LockCols.pid + LockCols.spacing + 6px;
+    out property <length> x-app: root.x-kind + LockCols.kind + LockCols.spacing;
+    out property <length> x-holds: root.x-app + root.app + LockCols.spacing;
+}
+
+component HolderLine inherits Rectangle {
+    in property <HolderRow> h;
+    in property <length> c-name;
+    in property <length> c-app;
+    in property <length> c-holds;
+    in property <length> x-name;
+    in property <length> x-pid;
+    in property <length> x-kind;
+    in property <length> x-app;
+    in property <length> x-holds;
+    callback clicked();
+    height: Theme.row-h;
+    accessible-role: list-item;
+    accessible-label: root.h.name + " " + root.h.pid;
+    accessible-description: root.h.a11y;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.h.selected;
+    accessible-action-default => { root.clicked(); }
+    background: root.h.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : transparent;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    if root.h.selected: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.accent;
+    }
+    Text {
+        x: root.x-name;
+        width: root.c-name;
+        height: 100%;
+        text: root.h.name;
+        font-size: Type.small;
+        color: Theme.ink;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Cell { x: root.x-pid; width: LockCols.pid; height: 100%; text: root.h.pid; color: Theme.ink-3; horizontal-alignment: right; }
+    Cell { x: root.x-kind; width: LockCols.kind; height: 100%; text: root.h.kind; color: Theme.ink-2; }
+    Text {
+        x: root.x-app;
+        width: root.c-app;
+        height: 100%;
+        text: root.h.app;
+        font-size: Type.small;
+        color: Theme.ink-2;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Cell { x: root.x-holds; width: root.c-holds; height: 100%; text: root.h.holds; color: Theme.ink-2; }
+}
+
+export component HolderTable inherits Rectangle {
+    in property <[HolderRow]> rows;
+    in property <LockInfo> info;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+    in property <bool> inert;
+    in property <int> focus-seq;
+    callback row-clicked(int);
+
+    // Takes the keyboard when it appears (at start, on a tab switch: the old table's focus
+    // went with it).
+    init => { fs.focus(); }
+    changed focus-seq => { fs.focus(); }
+
+    changed scroll-seq => { later.running = true; }
+    later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (root.scroll-to >= 0) {
+                let top = root.scroll-to * Theme.row-h;
+                if (top < -list.content-y) {
+                    list.content-y = -top;
+                } else if (top + Theme.row-h > -list.content-y + list.visible-height) {
+                    list.content-y = -(top + Theme.row-h - list.visible-height);
+                }
+            }
+        }
+    }
+
+    w := LockWidths { total: list.visible-width; }
+
+    VerticalLayout {
+        if root.info.note != "": Rectangle {
+            height: 26px;
+            Text {
+                x: 14px;
+                width: parent.width - 28px;
+                text: root.info.note;
+                font-size: Type.small;
+                color: Theme.warn-text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+        Rectangle {
+            height: 24px;
+            Head { x: w.x-name; width: w.name; height: 100%; text: "PROCESS"; }
+            Head { x: w.x-pid; width: LockCols.pid; height: 100%; text: "PID"; horizontal-alignment: right; }
+            Head { x: w.x-kind; width: LockCols.kind; height: 100%; text: "KIND"; }
+            Head { x: w.x-app; width: w.app; height: 100%; text: "APP OR SERVICE"; }
+            Head { x: w.x-holds; width: w.holds; height: 100%; text: "HOLDS"; }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            fs := FocusScope {
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Holders";
+                focus-on-tab-navigation: !root.inert;
+                list := ListView {
+                    for h in root.rows: HolderLine {
+                        h: h;
+                        x-name: w.x-name;
+                        x-pid: w.x-pid;
+                        x-kind: w.x-kind;
+                        x-app: w.x-app;
+                        x-holds: w.x-holds;
+                        c-name: w.name;
+                        c-app: w.app;
+                        c-holds: w.holds;
+                        clicked => {
+                            fs.focus();
+                            root.row-clicked(h.id);
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0 && root.info.message != "": EmptyNote {
+                width: 100%;
+                height: 100%;
+                text: root.info.message;
+                lines: root.info.reasons;
+            }
+        }
+    }
+}
