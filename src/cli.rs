@@ -226,7 +226,7 @@ const START: Cmd = Cmd {
     examples: &["start watch --for 10m --proto tcp"],
     result: "summary; run { id, file, pid, pid_started (the process's start, ms since 1970: with pid it names the process), from, to } (from and to as planned). start answers only once the background copy holds its place, so ok means the watch has begun.",
     notes: &[
-        "A background copy of VibePort-cli.exe does the watch (no window, not tied to the caller). Its file holds the watch's document (as watch answers, plus state (waiting | running | done | stopped | failed) and run), rewritten whole at least every 5 seconds. Run files live in the app's runs folder (or at start's --out) and go after 30 days.",
+        "A background copy of VibePort-cli.exe does the watch (no window, not tied to the caller). Its file holds the watch's document (as watch answers, plus state (waiting | running | done | stopped | failed) and run), rewritten whole at least every 5 seconds. While the run goes on its file is replaced whole now and then: a reader that finds it missing for an instant should try once more. Run files live in the app's runs folder (or at start's --out) and go after 30 days. A link at VibePort's own runs folder (or at its data folder) refuses every background run (state link).",
         "At most 4 runs go on at once: at the cap start is refused with error busy (state cap) and the live run ids in error.items.",
     ],
     ..core::START
@@ -268,6 +268,8 @@ const DETACHED: Cmd = Cmd {
 const STATES: &[&str] = &[
     "deadline", "unreadable", "ended_unfinished", "not_finished", "not_run_file", "waiting", "running", "done", "stopped", "failed", "gone", "cap", "live_run", "relative_place", "bad_body", "bad_name", "bad_config", "bad_settle", "ended_at_start", "lock_broken", "slot_broken", "moved",
     "needs_admin", "not_begun", "not_ended", "not_ours", "not_prepared", "other_build", "pending", "place_refused", "place_unpinned", "record_broken",
+    // A runs folder the run machinery refuses answers the guard's walk words (`guard::WALK_STATES`).
+    "network", "odd_name", "placeholder", "too_deep",
 ];
 
 /// VibePort's command line as `cli_core` takes it.
@@ -731,7 +733,7 @@ fn body(l: Command, call: &Call, svc: &Services) -> Outcome<J> {
         Command::Detached { id, file, args } => return detached(id, file, &args, svc),
         Command::Status(arg) => status(&arg, svc),
         Command::Stop(id) => return stop(&id, svc),
-        Command::Runs(limit) => Ok(runs(limit, svc)),
+        Command::Runs(limit) => runs(limit, svc),
     };
     match r {
         Ok(j) => Outcome::ok(j),
@@ -2485,11 +2487,13 @@ fn stopped(id: &str, state: Option<RunState>) -> J {
     J::result(s, vec![("id", J::from(id)), ("state", J::from(state.map(RunState::word)))])
 }
 
-fn runs(limit: usize, svc: &Services) -> J {
+/// The runs, newest first. A runs folder the machinery refuses (a link at it or at the data
+/// folder, a share, ...) is that refusal, never "no runs"; one simply not there is no runs.
+fn runs(limit: usize, svc: &Services) -> Result<J, Failure> {
     let cfg = svc.runs_config();
     let mut going = 0;
     let host = RunHost { svc };
-    let listing = cli_runs::list(&cfg, &host, limit, |id, file, run, held| {
+    let listing = cli_runs::list_checked(&cfg, &host, limit, |id, file, run, held| {
         // A going run whose copy is gone is settled as it is listed (`settle_dead`: failed).
         let rewritten = run.stale(held) && run.pid.is_some() && matches!(settle_dead(&cfg, &host, id), Some(cli_runs::Settle::Rewritten(_)));
         let run = if rewritten { cli_runs::read_run(&cfg, &host, file).ok()? } else { run };
@@ -2497,10 +2501,10 @@ fn runs(limit: usize, svc: &Services) -> J {
         let r = Report::from_value(&run.doc, &cfg).filter(|r| r.run.as_ref().is_some_and(|m| m.id == id))?;
         going += usize::from(run.going && !stale);
         Some(obj! { "id" => id, "file" => core::lossy_os(shown_place(file, svc).as_os_str()).0, "state" => r.state.map(RunState::word), "stale" => stale, "from" => r.from.as_str(), "to" => r.to.as_str(), "events" => r.events_total, "summary" => r.summary() })
-    });
+    })?;
     let summary = match (listing.total, listing.rows.len()) {
         (0, _) => "There are no runs.".to_string(),
         (t, n) => format!("{t} run{}; the newest {n} listed, {going} of them going on.", if t == 1 { "" } else { "s" }),
     };
-    J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))])
+    Ok(J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))]))
 }
