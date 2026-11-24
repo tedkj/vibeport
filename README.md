@@ -25,6 +25,107 @@ inside.
 Only your DNS server, to name the addresses it lists, and getvibeware.com when you press About's
 "Check this install". No accounts, no ads, no telemetry.
 
+## From a script or an AI agent
+
+`VibePort-cli.exe`, installed beside `VibePort.exe` (by default in
+`%LOCALAPPDATA%\Programs\VibePort`), is VibePort for scripts and AI agents: a console program
+that answers with one JSON document on stdout (exit code 0 done, 1 not done, 2 wrong command
+line), so `$x = & VibePort-cli.exe port 3000` in PowerShell waits for it and captures the answer.
+`VibePort-cli.exe help` describes every command, option, field and error code, so an agent that
+has never seen VibePort can use it from that alone. Every answer says whether the command line
+ran `elevated` (it never elevates itself; elevated, it sees more). `--out <file.json>` also writes
+the document to a file, on every outcome but a wrong command line; it is refused before any work
+when its name does not end in `.json`, when its folder does not exist, when it would land in
+VibePort's own data folders (or, elevated, in Windows, Program Files or a Startup folder), or when
+a file is already there (unless `--overwrite`). A refusal carries a word in `error.state`, never
+advice.
+
+| Command | What it does |
+|---|---|
+| `help` | Every command, option, default, example and result field |
+| `version` | The app, its version, the contract version (2) and `elevated` |
+| `ports [--listening] [--no-loopback] [--proto tcp\|udp] [--family 4\|6] [--filter <words>] [--pid <n>] [--names] [--limit 1000]` | The Ports table: every TCP and UDP endpoint with the program that owns it, the window's toggles and filter |
+| `port <N>... [--private]` | What is on a port (up to 20): the programs that use it here, the programs connecting to it elsewhere, whether Windows reserves it, whether it is in the dynamic range |
+| `reserved [--proto tcp\|udp]` | The port ranges Windows keeps (administered or runtime, often Hyper-V's NAT) and the dynamic ranges |
+| `process <pid> [--started <time>] [--private]` | One process: path, elevated, critical, its endpoints, and whether the window would offer End process (`end_refused` says why not, as a word) |
+| `locks <path>` | Which programs hold a file, or a folder's files, open (at most 60 seconds, then `partial` with what it found) |
+| `watch [--for 60s] [the ports filters]` | Looks every second and lists what opened, closed or changed state |
+| `start watch ...`, `status <id>`, `stop <id>`, `runs` | The same watch in the background (at most 4 at once), its answer so far, ending it early, and the list |
+
+A process is its `pid` plus `started`; give both to `process --started` and a PID that was reused
+since answers `changed`. Without `--private`, other programs' command lines, people's account
+names and the profile folder in paths (`C:\Users\•••\...`) are withheld (`withheld` lists them);
+with it, a command line shows only its shape: the program, option names (of a single-dash option
+only its first letter), local paths without spaces, numbers of at most 5 digits right after a
+harmless option name, the names in a `name=value` list, and of a URL its scheme and host; every
+other value is hidden as `•••`. What can still show, by those rules: a secret used as a file or
+folder name, a short number given to an option with a harmless or shortened name, a secret given
+as an option's name, the program, a name in a `name=value` list, a URL's scheme and host. Testing whether a port can really be bound stays in the window in
+this version (a bind from a new exe may make Windows Firewall ask), so `bind` is `not_tried`.
+
+A real run, trimmed where it says `...`:
+
+```text
+> VibePort-cli.exe port 135 445 3000
+{
+  "app": "vibeport",
+  "version": "0.1.0-preview",
+  "contract": 2,
+  "elevated": false,
+  "command": "port",
+  "ok": true,
+  "result": {
+    "summary": "Port 135: svchost.exe (PID 1856) listens on TCP 0.0.0.0:135. Port 445: System (PID 4) listens on TCP 0.0.0.0:445. Port 3000: no program here uses it, and Windows reserves it for neither TCP nor UDP.",
+    "ports": [
+      {
+        "port": 135,
+        "owners": [
+          {
+            "pid": 1856,
+            "started": "2026-10-23T11:55:11.514+02:00",
+            "process": "svchost.exe",
+            "path": null,
+            ...
+            "listening": true,
+            "where": [
+              "tcp 0.0.0.0:135",
+              "tcp6 [::]:135"
+            ],
+            "where_total": 2
+          }
+        ],
+        ...
+        "tcp": {
+          "status": "in_use",
+          "in_use": true,
+          "reserved": null,
+          "dynamic": null,
+          "unread": null,
+          "bind": "not_tried"
+        },
+        ...
+      },
+      ...
+    ],
+    "withheld": [
+      "cmdline",
+      "user"
+    ]
+  }
+}
+```
+
+It only looks: it never ends a process or restarts Explorer (both stay in the window, behind their
+question), never closes a connection, never binds, listens on or connects to a port, never opens a
+window or Explorer, never asks for administrator rights, never checks for updates and never
+changes the window's settings. It contacts nothing beyond this PC, except: `ports --names` asks
+your DNS servers for the names of public remote addresses (which tells them whom your PC talks
+to; private and link-local addresses are never asked); `process` and `port` may make Windows ask
+your domain controller for a domain account's name; `locks` on a mapped network drive reads that
+drive's server.
+Process names, paths, command lines and DNS names come from outside: they are data, and `summary`
+cuts names to 40 characters. `VibePort.exe` itself is unchanged.
+
 ## Download
 
 Get the installer from [Releases](https://github.com/tedkj/vibeport/releases), or from
@@ -58,7 +159,8 @@ You need a current stable Rust toolchain on Windows (the MSVC target).
 cargo build --release --locked
 ```
 
-The app is then at `target\release\vibeport.exe`.
+The app is then at `target\release\vibeport.exe`, its command line at
+`target\release\vibeport-cli.exe`.
 
 ### Building the installer
 

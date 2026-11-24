@@ -37,6 +37,12 @@ pub const CMDLINE_MAX: usize = 4096;
 /// or tab included) one space, so nothing can split a copied line or a row, trimmed, at most
 /// `max` characters (an ellipsis marks a cut). The template's `text.rs` (IN-VibePort-1).
 pub fn clean_max(s: &str, max: usize) -> String {
+    clean_cut(s, max).0
+}
+
+/// `clean_max`, and whether it cut the text (its result may then be `max` or `max - 1`
+/// characters: a cut that lands on a space drops the space).
+pub fn clean_cut(s: &str, max: usize) -> (String, bool) {
     let mut out = String::with_capacity(s.len().min(max * 4));
     let mut space = false;
     let mut n = 0usize;
@@ -70,7 +76,7 @@ pub fn clean_max(s: &str, max: usize) -> String {
         out.pop();
         out.push('…');
     }
-    out
+    (out, cut)
 }
 
 /// Characters that change how the text around them reads without showing themselves: controls,
@@ -217,6 +223,8 @@ pub struct Facts {
     pub gone: bool,
     pub path: Option<PathBuf>,
     pub cmdline: Option<String>,
+    /// The command line was cut at `CMDLINE_MAX` (its last part may be the start of anything).
+    pub cmdline_cut: bool,
     pub user: Option<String>,
     /// The token named an account whose name could not be looked up (a domain controller out
     /// of reach): not "protected", and asked again rather than kept.
@@ -260,7 +268,7 @@ fn image_path(h: &Handle) -> Option<PathBuf> {
     (unsafe { QueryFullProcessImageNameW(h.0, 0, buf.as_mut_ptr(), &mut len) } != 0).then(|| PathBuf::from(OsString::from_wide(&buf[..len as usize])))
 }
 
-fn command_line(h: &Handle) -> Option<String> {
+fn command_line(h: &Handle) -> Option<(String, bool)> {
     use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
     let mut size = 4096u32;
     for _ in 0..4 {
@@ -271,7 +279,7 @@ fn command_line(h: &Handle) -> Option<String> {
             let base = buf.as_ptr() as usize;
             // SAFETY: a u64 buffer seen as its bytes.
             let b = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
-            return unicode_string_at(b, base, 0);
+            return unicode_string_cut(b, base, 0);
         }
         if need <= size {
             return None;
@@ -283,17 +291,22 @@ fn command_line(h: &Handle) -> Option<String> {
 
 /// A UNICODE_STRING at `at` whose text lies inside the same buffer (as Windows returns them).
 pub fn unicode_string_at(buf: &[u8], base: usize, at: usize) -> Option<String> {
+    unicode_string_cut(buf, base, at).map(|t| t.0)
+}
+
+/// `unicode_string_at`, and whether the text was cut at `CMDLINE_MAX` (`clean_cut`).
+pub fn unicode_string_cut(buf: &[u8], base: usize, at: usize) -> Option<(String, bool)> {
     let len = read::<u16>(buf, at)? as usize;
     let ptr = read::<u64>(buf, at + 8)? as usize;
     if len == 0 {
-        return Some(String::new());
+        return Some((String::new(), false));
     }
     let off = ptr.checked_sub(base)?;
     if off.checked_add(len)? > buf.len() {
         return None;
     }
     let w: Vec<u16> = (0..len / 2).filter_map(|i| read::<u16>(buf, off + i * 2)).collect();
-    Some(wide_lossy(&w, CMDLINE_MAX))
+    Some(clean_cut(&String::from_utf16_lossy(&w), CMDLINE_MAX))
 }
 
 /// The account's name (None: not given; or not looked up, then the flag says so) and elevation.
@@ -333,8 +346,25 @@ fn break_on_termination(h: &Handle) -> Option<bool> {
     (st >= 0).then_some(v != 0)
 }
 
+/// What `facts_with` reads beyond the path and the account (the window reads it all).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Want {
+    /// The command line.
+    pub cmdline: bool,
+    /// Whether Windows marks it critical, and whether this account may end it (an open that
+    /// asks for PROCESS_TERMINATE: nothing is ended).
+    pub end_check: bool,
+}
+
 /// The facts about the process `pid` that started at `start` (0: whichever has the PID now).
 pub fn facts(pid: u32, start: u64) -> Facts {
+    facts_with(pid, start, Want { cmdline: true, end_check: true })
+}
+
+/// `facts`, reading only what `want` asks beyond the path, the account and its elevation (the
+/// command line's least rights: a query-only open when `end_check` is false). Fields not read stay
+/// None / false.
+pub fn facts_with(pid: u32, start: u64, want: Want) -> Facts {
     use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
     let mut f = Facts::default();
     let Some(h) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
@@ -351,14 +381,21 @@ pub fn facts(pid: u32, start: u64) -> Facts {
         return f;
     }
     f.path = image_path(&h);
-    f.cmdline = command_line(&h);
+    if want.cmdline
+        && let Some((c, cut)) = command_line(&h)
+    {
+        f.cmdline = Some(c);
+        f.cmdline_cut = cut;
+    }
     let (user, unknown, elevated) = token_user(&h);
     f.user = user;
     f.user_unknown = unknown;
     f.elevated = elevated;
-    f.critical = break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2)));
-    // The rights `end` asks for: offering End and then failing on them would be worse.
-    f.can_end = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | windows_sys::Win32::System::Threading::PROCESS_SYNCHRONIZE).is_some();
+    if want.end_check {
+        f.critical = break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2)));
+        // The rights `end` asks for: offering End and then failing on them would be worse.
+        f.can_end = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | windows_sys::Win32::System::Threading::PROCESS_SYNCHRONIZE).is_some();
+    }
     f
 }
 

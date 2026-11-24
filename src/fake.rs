@@ -65,7 +65,7 @@ pub fn proc_(pid: u32, name: &str, started_secs_into_day: u64) -> Proc {
 }
 
 fn facts(path: &str, cmd: &str, user: &str) -> Facts {
-    Facts { opened: true, gone: false, path: Some(path.into()), cmdline: Some(cmd.into()), user: Some(user.into()), user_unknown: false, elevated: Some(false), critical: Some(false), can_end: true }
+    Facts { opened: true, gone: false, path: Some(path.into()), cmdline: Some(cmd.into()), cmdline_cut: false, user: Some(user.into()), user_unknown: false, elevated: Some(false), critical: Some(false), can_end: true }
 }
 
 /// Nothing reserved; the default dynamic range (49152-65535) everywhere.
