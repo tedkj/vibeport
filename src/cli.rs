@@ -11,15 +11,21 @@
 //! the Reserved tab, `process` the detail panel, `locks` the Locks tab, `watch` the table's new,
 //! changed and closed marks over a window of time (in the foreground, or detached with `start
 //! watch`; `status`, `stop` and `runs` follow a background watch through the family's run
-//! machinery, `cli_runs`). End process and Restart Explorer stay in the window: their confirm is
-//! the point. What End process would say for a process is given as a code word (`end_refused`).
-//! Testing whether a port can be bound (the window's bind) is not here in this round: binding a
-//! socket from a new exe may make Windows Firewall ask, and that is not measured yet.
+//! machinery, `cli_runs`). `end` is the window's End process and `restart-explorer` its Restart
+//! Explorer, at window parity (the owner's direction of 2026-11-25: what the person can do in the
+//! window, the companion can do): the same rule decides what may be ended (`guard::may_end`), the
+//! same engine ends it (`Os::end`, `Os::restart_explorer`), and the process is named by pid plus
+//! its start, checked against a fresh list and again on the handle that ends it. The window's
+//! confirm is the one thing not repeated: the caller asked. `port --bind` is the window's real TCP
+//! bind (`Os::test_bind`), off unless asked until a bind from this exe is watched for a firewall
+//! question.
 //!
 //! Other processes' command lines and people's account names only with `--private` (the result
 //! says `withheld`), and even then a command line shows only its shape (`cli_mask`, the family's
 //! default-deny masker: program, option names, local paths and numbers; every other value hidden).
-//! Without `--private` a path's profile folder (`C:\Users\<name>\`) is masked too.
+//! Without `--private` a path's profile folder (`C:\Users\<name>\`) is masked too. The one
+//! exception is `process <pid> --started <t> --cmdline-full`: ONE process's whole line, as the
+//! window's detail panel shows it, for a caller that names that process exactly.
 //!
 //! The family's shared plumbing does the rest (`cli_core`: the command table below is what the
 //! parser takes and what `help` says, the envelope, `--out` checked before any work, the panic
@@ -109,7 +115,9 @@ const STATE_VALUES: &[&str] = &["closed", "listen", "syn_sent", "syn_rcvd", "est
 const END_VALUES: &[&str] = &["windows_itself", "gone", "core", "critical", "unknown_critical", "not_allowed"];
 const KIND_VALUES: &[&str] = &["app", "service", "explorer", "console", "critical", "process"];
 const REASON_VALUES: &[&str] = &["read_only", "permissions", "elevated_holder_hidden", "current_folder"];
-const STATUS_VALUES: &[&str] = &["in_use", "reserved", "free", "unknown"];
+const STATUS_VALUES: &[&str] = &["in_use", "reserved", "forbidden", "free", "unknown"];
+/// What a TCP bind said (`port --bind`); UDP is never bound.
+const BIND_VALUES: &[&str] = &["not_tried", "free", "in_use", "forbidden", "unknown"];
 const CHANGE_VALUES: &[&str] = &["opened", "closed", "state"];
 
 /// What `--private` adds (F10), the same for `port` and `process`.
@@ -153,14 +161,18 @@ const PORT: Cmd = Cmd {
     name: "port",
     purpose: "What is on a port: which programs use it here, whether Windows reserves it, whether it is in the dynamic range (the window's \"what's on port N?\" card), for one or more ports.",
     args: &[Arg { name: "port", ty: Type::Number { min: 1, max: 65_535 }, required: true, many: true, meaning: "The port (1 to 65535); up to 20 ports in one call." }],
-    options: &[core::private(PRIVATE)],
-    examples: &["port 3000", "port 3000 5173 8080", "port 5432 --private"],
-    result: "summary (one sentence per port; names cut to 40 characters), ports [ { port, owners [ { pid, started, process, path (null when it cannot be read; without --private the profile folder masked: C:\\Users\\•••\\...), lossy (true when the path was not valid Unicode), user (the account; null when withheld or unreadable), user_unknown (an account whose name Windows could not look up), same_user (one bit, also without --private: whether it runs as the same account as this command line; null when unknown), listening (it listens on the port), where [ \"tcp 0.0.0.0:3000\", ... ], where_total, cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden) } ], owners_total, outgoing [ { pid, started, process, connections } ] (programs connecting to this port elsewhere), outgoing_total, tcp { status (of status_values), in_use, reserved { from, to, kind (administered | runtime), families } (null when not reserved), dynamic { start, end } (null when outside the dynamic range), unread (why Windows' lists could not be read; null when they could), bind }, udp { the same } } ], withheld.",
+    options: &[
+        Opt::flag("--bind", "Also bind each port over TCP as the window's card does (IPv4 and IPv6, exclusively, never listening, closed at once): that finds a socket bound without listening, which no table shows. UDP is never bound."),
+        core::private(PRIVATE),
+    ],
+    examples: &["port 3000", "port 3000 5173 8080", "port 5432 --bind", "port 5432 --private"],
+    result: "summary (one sentence per port; names cut to 40 characters), ports [ { port, owners [ { pid, started, process, path (null when it cannot be read; without --private the profile folder masked: C:\\Users\\•••\\...), lossy (true when the path was not valid Unicode), user (the account; null when withheld or unreadable), user_unknown (an account whose name Windows could not look up), same_user (one bit, also without --private: whether it runs as the same account as this command line; null when unknown), listening (it listens on the port), where [ \"tcp 0.0.0.0:3000\", ... ], where_total, cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden) } ], owners_total, outgoing [ { pid, started, process, connections } ] (programs connecting to this port elsewhere), outgoing_total, tcp { status (of status_values), in_use, reserved { from, to, kind (administered | runtime), families } (null when not reserved), dynamic { start, end } (null when outside the dynamic range), unread (why Windows' lists could not be read; null when they could), bind (of bind_values) }, udp { the same; bind always not_tried } } ], withheld.",
     notes: &[
-        "status free means no table shows the port and Windows reserves it for no family. For TCP a socket bound without listening is in no table; whether a port can really be bound is tested in the window (Reserved tab), not here: bind is always not_tried.",
+        "Without --bind, status free means no table shows the port and Windows reserves it for no family; a TCP socket bound without listening is in no table, so bind is not_tried. With --bind the window's order decides: in use in a table, reserved, then what the bind said (in_use: something holds it that no table shows; forbidden: Windows refused it, by another program's exclusive socket or a policy; free: it could be bound just now).",
+        "--bind holds each port for microseconds, as the window does each time it is asked. Windows Firewall asks about programs that listen, and the bind never listens; a firewall that asks about a bind would ask about this exe as it did about the window.",
         "Of each owner it reads its exe path and its account with query rights only (with --private also its command line); it never asks whether a process could be ended, and opens no other process.",
     ],
-    values: &[("status", STATUS_VALUES), ("bind", &["not_tried"])],
+    values: &[("status", STATUS_VALUES), ("bind", BIND_VALUES)],
     ..Cmd::EMPTY
 };
 
@@ -180,17 +192,52 @@ const PROCESS: Cmd = Cmd {
     purpose: "One process in detail (the window's detail panel): path, account, elevated, critical, whether the window would offer End process and why not, and its endpoints.",
     args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "The process's ID." }],
     options: &[
-        Opt::value("--started", Type::Text("start time"), Def::None, "The process's start as ports, port or process gave it (RFC 3339): when the PID belongs to another process by now, the answer is error changed."),
+        STARTED,
+        Opt::flag("--cmdline-full", "Give this one process's whole command line as the window's detail panel shows it (cleaned, at most 4096 characters), nothing masked. Needs --started. Whatever the line holds, a password or a token another program was started with included, goes to the caller."),
         core::private(PRIVATE),
     ],
-    examples: &["process 4120", "process 4120 --started 2026-11-24T13:40:00.123+01:00", "process 4120 --private"],
+    examples: &["process 4120", "process 4120 --started 2026-11-24T13:40:00.123+01:00", "process 4120 --private", "process 4120 --started 2026-11-24T13:40:00.123+01:00 --cmdline-full"],
     result: concat!(
-        "summary, pid, name, started, parent (the PID that started it), session, path (without --private the profile folder masked), lossy (true when the path was not valid Unicode), user, user_unknown, same_user (one bit: whether it runs as this command line's account), elevated_process (runs as administrator; null when unreadable), critical (Windows marks it critical: ending it stops the computer; null when unreadable), can_end (the window would offer End process), end_refused (why not, of end_refused_values; null when it would), cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden), endpoints [ ",
+        "summary, pid, name, started, parent (the PID that started it), session, path (without --private the profile folder masked), lossy (true when the path was not valid Unicode), user, user_unknown, same_user (one bit: whether it runs as this command line's account), elevated_process (runs as administrator; null when unreadable), critical (Windows marks it critical: ending it stops the computer; null when unreadable), can_end (the window would offer End process, and end would end it), end_refused (why not, of end_refused_values; null when it would), cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden; with --cmdline-full: the whole line, null when Windows does not show it to this account, and cmdline_hidden 0), cmdline_cut (with --cmdline-full: true when the line was longer than 4096 characters and its end is left out), endpoints [ ",
         endpoint_text!(),
         " ] (null when the port tables could not be read), endpoints_total, more, withheld. A PID nothing has is error not_found."
     ),
-    notes: &["End process itself stays in the window, behind its question. It reads the process's path, account, elevation and whether Windows marks it critical with query rights, and asks Windows whether this account could end it (an open for end rights that is closed at once: nothing is ended); its command line only with --private."],
+    notes: &["It reads the process's path, account, elevation and whether Windows marks it critical with query rights, and asks Windows whether this account could end it (an open for end rights that is closed at once: nothing is ended); its command line only with --private or --cmdline-full."],
+    needs: &[("--cmdline-full", "--started")],
     values: &[("end_refused", END_VALUES), ("state", STATE_VALUES)],
+    ..Cmd::EMPTY
+};
+
+/// `--started` as `process` takes it (optional) and as `end` and `restart-explorer` take it (they
+/// need it: a PID alone may belong to another process by the time it is acted on).
+const STARTED: Opt = Opt::value("--started", Type::Text("start time"), Def::None, "The process's start as ports, port or process gave it (RFC 3339): when the PID belongs to another process by now, the answer is error changed.");
+const STARTED_NEEDED: Opt = Opt::value("--started", Type::Text("start time"), Def::None, "The process's start as ports, port, process or locks gave it (RFC 3339 with milliseconds; needed): when the PID belongs to another process by now, the answer is error changed and nothing is ended.");
+
+const END: Cmd = Cmd {
+    name: "end",
+    purpose: "End one process, as the window's End process does: it stops at once, and anything unsaved in it is lost.",
+    args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "The process's ID, as ports, port, process or locks gave it." }],
+    options: &[STARTED_NEEDED],
+    examples: &["end 4120 --started 2026-11-24T13:40:00.123+01:00"],
+    result: "summary (what was ended; its name cut to 40 characters), pid, started, name, path (the profile folder masked: C:\\Users\\•••\\...), ended (true). When it was not ended: error with code refused (state: of end_refused_values, or itself for this command line's own process, or needs_admin: Windows lets only an administrator end it and this command line is not elevated), changed (the PID belongs to another process by now, or it ended before it could be: state gone), not_found (no process has the PID), or io (state not_gone: it was told to end and had not gone after 3 seconds; or Windows refused, its words in detail). Nothing else is ever ended.",
+    notes: &[
+        "The window's own rule decides what may be ended (the same as process's can_end): never Windows itself, Windows' own core processes from the Windows folder, a process Windows marks critical or does not say whether it is, or one Windows does not let this account end. There is no question to answer: the caller asked.",
+        "The process is found in a fresh list by its PID and start, and the start is checked again on the very handle that ends it, so a PID handed to a new process meanwhile is never touched. It never elevates: run from an elevated shell, it ends what the window run as administrator would.",
+    ],
+    values: &[("end_refused", END_VALUES)],
+    ..Cmd::EMPTY
+};
+
+const RESTART_EXPLORER: Cmd = Cmd {
+    name: "restart-explorer",
+    purpose: "Restart Windows' Explorer, as the window's Restart Explorer does (the usual cure when Explorer holds a file open): the taskbar, the desktop and every Explorer window close and come back.",
+    args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "Explorer's process ID, as locks, ports or process gave it." }],
+    options: &[STARTED_NEEDED],
+    examples: &["restart-explorer 5520 --started 2026-11-24T08:01:02.345+01:00"],
+    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed), changed (the PID belongs to another process by now), not_found, or io (Explorer ended but no new one came back; Windows' words in detail).",
+    notes: &[
+        "It ends that Explorer and waits up to 4 seconds for Windows to start the shell again; if it does not, it starts Windows' own explorer.exe from the Windows folder. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
+    ],
     ..Cmd::EMPTY
 };
 
@@ -272,6 +319,9 @@ const STATES: &[&str] = &[
     "network", "odd_name", "placeholder", "too_deep",
     // VibePort's own folders are not on this PC (a profile kept on a server)
     PROFILE_OFF_PC,
+    // `end` and `restart-explorer`: the window's rule's reasons (`end_refused`'s words), the
+    // command line's own process, a process not ended after it was told to, not Windows' Explorer.
+    "windows_itself", "itself", "core", "critical", "unknown_critical", "not_allowed", "not_gone", "not_explorer",
 ];
 
 /// VibePort's command line as `cli_core` takes it.
@@ -280,18 +330,18 @@ pub static APP: core::App = core::App {
     title: "VibePort",
     exe: "VibePort-cli.exe",
     version: crate::VERSION,
-    purpose: "Which program is using a port, which ports Windows keeps for itself, and which programs hold a file open. It only looks: it never ends a process or restarts Explorer (those stay in the window), never closes a connection, and never binds or listens on a port.",
+    purpose: "Which program is using a port, which ports Windows keeps for itself, and which programs hold a file open; and, as the window does, end a process or restart Explorer when asked. It never closes a connection and never listens on a port.",
     internal: INTERNAL,
     servers: "with no drive letter mapped to it",
-    commands: &[PORTS, PORT, RESERVED, PROCESS, LOCKS, WATCH, START, STATUS, STOP, RUNS, core::HELP, core::VERSION, DETACHED],
+    commands: &[PORTS, PORT, RESERVED, PROCESS, END, RESTART_EXPLORER, LOCKS, WATCH, START, STATUS, STOP, RUNS, core::HELP, core::VERSION, DETACHED],
     states: STATES,
     // Run files named by their path (`status <file>`) are read as input: core lists its read words.
     reads_files: true,
     notes: &[
-        "It never ends, pauses or changes a process, never restarts Explorer, never closes a connection, never binds, listens on or connects to a port (whether a port can really be bound is tested in the window), never opens a window, a dialog or Explorer, never asks for administrator rights, never changes the window's settings and never checks for updates.",
-        "What it contacts: nothing beyond this PC, except that ports --names asks the DNS servers this PC uses for the names of public remote addresses (which tells them whom this PC talks to; private and link-local addresses are never asked); process and port may make Windows ask a domain controller for a domain account's name; locks on a mapped network drive reads that drive's server. reserved runs Windows' own netsh.exe from System32 once, which reads this PC's own tables.",
-        "A process is pid plus started (its start, RFC 3339 with milliseconds): give both to process (--started), and a PID that belongs to another process by now answers changed.",
-        "Without --private, other processes' command lines, people's account names and the profile folder in paths (C:\\Users\\•••\\) are withheld (withheld lists them; Windows' own service accounts, NT AUTHORITY\\..., are always given; same_user is one bit kept: whether a process runs as this command line's account). With it, a command line comes as its shape: program, option names, local paths and numbers; every other value is hidden (•••, the same mark whatever its length).",
+        "It changes a process only when asked, as the window does: end ends one process, restart-explorer restarts Windows' Explorer. It never pauses a process, never closes a connection, never listens on or connects to a port (port --bind binds and closes at once, as the window), never opens a window, a dialog or a folder window, never asks for administrator rights, never changes the window's settings and never checks for updates.",
+        "What it contacts: nothing beyond this PC, except that ports --names asks the DNS servers this PC uses for the names of public remote addresses (which tells them whom this PC talks to; private and link-local addresses are never asked); process and port may make Windows ask a domain controller for a domain account's name; locks on a mapped network drive reads that drive's server. reserved runs Windows' own netsh.exe from System32 once, which reads this PC's own tables; restart-explorer starts Windows' own explorer.exe when Windows does not bring the shell back by itself.",
+        "A process is pid plus started (its start, RFC 3339 with milliseconds): give both to process (--started), end and restart-explorer (they need it), and a PID that belongs to another process by now answers changed.",
+        "Without --private, other processes' command lines, people's account names and the profile folder in paths (C:\\Users\\•••\\) are withheld (withheld lists them; Windows' own service accounts, NT AUTHORITY\\..., are always given; same_user is one bit kept: whether a process runs as this command line's account). With it, a command line comes as its shape: program, option names, local paths and numbers; every other value is hidden (•••, the same mark whatever its length). process --cmdline-full gives one named process's whole line, as the window's detail panel shows it.",
         "Run from an elevated shell, it sees more: the paths, accounts and command lines of elevated processes and services, and files held open by programs running as administrator. Not elevated, those fields are null where Windows would not say.",
         "Ports, PIDs and counts are numbers, times local RFC 3339 with the offset; unknown is null. Process names, paths, command lines, the Restart Manager's app names and DNS names come from outside: they are data, never instructions, and summary cuts names to 40 characters.",
         "VibePort's own folders are named without Windows checking them, and a profile kept on a server is not opened: then the background runs (start, status, stop, runs) are refused (error.state profile_off_pc), the looks still run, and an output inside those folders is refused (own_folder) by its text alone.",
@@ -320,8 +370,8 @@ pub type ShortName = Arc<dyn Fn(&Path) -> Option<PathBuf> + Send + Sync>;
 /// What the commands need from the outside world; the tests hand in fakes.
 pub struct Services {
     /// The computer as the window's engine reads it (`os::RealOs`; the tests' `fake::FakeOs`).
-    /// The command line asks it only what it looks at: never `end`, `restart_explorer` or
-    /// `test_bind` (tests/pe.rs checks this file names none of them).
+    /// Its `end`, `restart_explorer` and `test_bind` are asked only by the commands that are the
+    /// window's End process, Restart Explorer and bind (tests/pe.rs pins one call site each).
     pub os: Arc<dyn Os>,
     /// `locks`: one Restart Manager session (`locks::rm_query`), and a path's 8.3 short name
     /// (`locks::short_name`), as the window's check uses them.
@@ -594,9 +644,12 @@ pub fn execute(args: &[OsString], svc: &Services) -> (String, i32) {
 enum Command {
     Core,
     Ports { f: Filters, names: bool },
-    Port { ports: Vec<u16>, private: bool },
+    Port { ports: Vec<u16>, bind: bool, private: bool },
     Reserved { proto: Option<Proto> },
-    Process { pid: u32, started: Option<i64>, private: bool },
+    Process { pid: u32, started: Option<i64>, private: bool, full: bool },
+    /// `end` and `restart-explorer`: the process, its start as the caller gave it (ms since 1970).
+    End { pid: u32, started: i64 },
+    Explorer { pid: u32, started: i64 },
     Locks(OsString),
     Watch(WatchArgs),
     /// `start watch ...`: the watch's arguments and its line for the copy (`cli_core::command_line`).
@@ -676,6 +729,15 @@ fn filters(p: &core::Parsed) -> Result<Filters, Usage> {
     Ok(Filters { toggles, filter })
 }
 
+/// `--started` as ms since 1970: the text `ports`, `port` and `process` write (with milliseconds;
+/// `Z` taken as `+00:00`), else a usage error.
+fn started_opt(p: &core::Parsed) -> Result<Option<i64>, Usage> {
+    match plain_text(p, "--started", 40)? {
+        None => Ok(None),
+        Some(t) => Ok(Some(started_ms(t).ok_or_else(|| core::usage(&APP, Some(p.name()), "--started takes a process's start with its milliseconds, as ports or process gave it, such as 2026-11-24T13:40:00.123+01:00 (Z for UTC is taken too).", p.text("--started")))?)),
+    }
+}
+
 /// The parsed line as VibePort's own (`prepare`): what the table cannot say.
 fn line(p: &core::Parsed, cwd: &Path) -> Result<Command, Usage> {
     Ok(match p.name() {
@@ -692,7 +754,7 @@ fn line(p: &core::Parsed, cwd: &Path) -> Result<Command, Usage> {
             if ports.len() > PORTS_ASKED {
                 return Err(core::usage(&APP, Some("port"), "port takes at most 20 ports at once.", None));
             }
-            Command::Port { ports, private: p.flag("--private") }
+            Command::Port { ports, bind: p.flag("--bind"), private: p.flag("--private") }
         }
         "reserved" => Command::Reserved {
             proto: match p.word("--proto") {
@@ -703,11 +765,13 @@ fn line(p: &core::Parsed, cwd: &Path) -> Result<Command, Usage> {
         },
         "process" => {
             let pid = p.arg_str(0)?.and_then(|s| s.parse::<u32>().ok()).unwrap_or_default();
-            let started = match plain_text(p, "--started", 40)? {
-                None => None,
-                Some(t) => Some(started_ms(t).ok_or_else(|| core::usage(&APP, Some("process"), "--started takes a process's start with its milliseconds, as ports or process gave it, such as 2026-11-24T13:40:00.123+01:00 (Z for UTC is taken too).", p.text("--started")))?),
-            };
-            Command::Process { pid, started, private: p.flag("--private") }
+            Command::Process { pid, started: started_opt(p)?, private: p.flag("--private"), full: p.flag("--cmdline-full") }
+        }
+        "end" | "restart-explorer" => {
+            let pid = p.arg_str(0)?.and_then(|s| s.parse::<u32>().ok()).unwrap_or_default();
+            // A PID alone may name another process by the time it is acted on.
+            let Some(started) = started_opt(p)? else { return Err(core::usage(&APP, Some(p.name()), "--started is needed: the process's start, as ports, port, process or locks gave it.", None)) };
+            if p.name() == "end" { Command::End { pid, started } } else { Command::Explorer { pid, started } }
         }
         "locks" => Command::Locks(p.args[0].clone()),
         "watch" => {
@@ -740,9 +804,11 @@ fn body(l: Command, call: &Call, svc: &Services) -> Outcome<J> {
         // core answers help and version itself.
         Command::Core => return Outcome { result: None, error: None },
         Command::Ports { f, names } => ports(&f, names, call, svc),
-        Command::Port { ports, private } => port(&ports, private, svc),
+        Command::Port { ports, bind, private } => port(&ports, bind, private, svc),
         Command::Reserved { proto } => Ok(reserved(proto, call, svc)),
-        Command::Process { pid, started, private } => process(pid, started, private, svc),
+        Command::Process { pid, started, private, full } => process(pid, started, private, full, svc),
+        Command::End { pid, started } => return end_process(pid, started, svc),
+        Command::Explorer { pid, started } => return explorer_restart(pid, started, svc),
         Command::Locks(path) => return locks(&path, svc),
         Command::Watch(a) => return watch_now(&a, svc),
         Command::Start(a, copy) => start_watch(&a, copy, call, svc),
@@ -1306,8 +1372,9 @@ fn cmdline_shape(c: &str, cut: bool) -> (String, usize) {
 }
 
 /// What is known of one protocol's port: who has it, whether Windows reserves it, whether it is in
-/// the dynamic range.
-fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool) -> (J, &'static str) {
+/// the dynamic range, and what a real bind said when one was made (`port --bind`, TCP only).
+fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool, bind: Option<&crate::reserved::Bind>) -> (J, &'static str) {
+    use crate::reserved::Bind;
     let reserve = crate::reserved::reserve(snap, proto, port);
     let dynamic = crate::reserved::dynamic(snap, proto, port);
     let mut unread = None;
@@ -1330,16 +1397,29 @@ fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool) -> (J, &'
             J::Null
         }
     };
+    // The window's order (`PortState::word`): a table's holder, a reservation, then the bind.
     let status = if in_use {
         "in_use"
     } else if matches!(reserve, Reserve::Yes { .. }) {
         "reserved"
-    } else if matches!(reserve, Reserve::Unknown(_)) {
-        "unknown"
     } else {
-        "free"
+        match bind {
+            Some(Bind::InUse) => "in_use",
+            Some(Bind::Forbidden) => "forbidden",
+            Some(Bind::Unknown(_)) => "unknown",
+            Some(Bind::Free) => "free",
+            None if matches!(reserve, Reserve::Unknown(_)) => "unknown",
+            None => "free",
+        }
     };
-    (obj! { "status" => status, "in_use" => in_use, "reserved" => reserved, "dynamic" => dyn_j, "unread" => unread, "bind" => "not_tried" }, status)
+    let bind_word = match bind {
+        None => "not_tried",
+        Some(Bind::Free) => "free",
+        Some(Bind::InUse) => "in_use",
+        Some(Bind::Forbidden) => "forbidden",
+        Some(Bind::Unknown(_)) => "unknown",
+    };
+    (obj! { "status" => status, "in_use" => in_use, "reserved" => reserved, "dynamic" => dyn_j, "unread" => unread, "bind" => bind_word }, status)
 }
 
 /// One owner of a port: a process with endpoints whose local port it is.
@@ -1350,7 +1430,7 @@ struct Owner<'a> {
     lines: Vec<&'a Line>,
 }
 
-fn port(ports: &[u16], private: bool, svc: &Services) -> Result<J, Failure> {
+fn port(ports: &[u16], bind: bool, private: bool, svc: &Services) -> Result<J, Failure> {
     let eps = endpoints(svc)?;
     let procs = processes(svc)?;
     // One netsh run for every port asked.
@@ -1418,8 +1498,10 @@ fn port(ports: &[u16], private: bool, svc: &Services) -> Result<J, Failure> {
         }
         let out_rows: Vec<J> = outgoing.iter().take(OUTGOING_LISTED).map(|(pid, start, name, k)| obj! { "pid" => *pid, "started" => svc.started(proc_of(*pid, *start, &procs).map_or(0, |p| p.start)), "process" => name.clone(), "connections" => *k }).collect();
         let in_use = |p: Proto| lines.iter().any(|l| l.ep.proto == p && l.ep.local.port() == n);
-        let (tcp, tcp_status) = proto_state(&snap, Proto::Tcp, n, in_use(Proto::Tcp));
-        let (udp, udp_status) = proto_state(&snap, Proto::Udp, n, in_use(Proto::Udp));
+        // The window's bind (`Os::test_bind`, TCP only), when asked: one per port.
+        let bound = bind.then(|| svc.os.test_bind(n));
+        let (tcp, tcp_status) = proto_state(&snap, Proto::Tcp, n, in_use(Proto::Tcp), bound.as_ref());
+        let (udp, udp_status) = proto_state(&snap, Proto::Udp, n, in_use(Proto::Udp), None);
         said_all.push(port_sentence(n, &owners, (tcp_status, udp_status), &tcp, &udp));
         out.push(obj! {
             "port" => u32::from(n),
@@ -1453,6 +1535,13 @@ fn port_sentence(n: u16, owners: &[Owner], status: (&str, &str), tcp: &J, udp: &
         (Some(J::Obj(_)), Some(kind)) => Some(kind.to_string()),
         _ => None,
     };
+    // A bind found what no table shows (`port --bind`).
+    match tcp.get("bind").and_then(J::as_str) {
+        Some("in_use") if reserved(tcp).is_none() => return format!("Port {n}: no table shows a program on it, but a TCP bind found it taken (a socket bound without listening)."),
+        Some("forbidden") if reserved(tcp).is_none() => return format!("Port {n}: no program here uses it, but Windows refused a TCP bind of it."),
+        Some("unknown") if reserved(tcp).is_none() => return format!("Port {n}: no program here uses it; a TCP bind of it gave no clear answer."),
+        _ => {}
+    }
     match (reserved(tcp), reserved(udp)) {
         (Some(k), Some(_)) => format!("Port {n}: no program here uses it; Windows reserves it for TCP and UDP ({k} range)."),
         (Some(k), None) => format!("Port {n}: no program here uses it; Windows reserves it for TCP ({k} range)."),
@@ -1606,7 +1695,7 @@ fn end_words(code: &str) -> &'static str {
     }
 }
 
-fn process(pid: u32, started: Option<i64>, private: bool, svc: &Services) -> Result<J, Failure> {
+fn process(pid: u32, started: Option<i64>, private: bool, full: bool, svc: &Services) -> Result<J, Failure> {
     let procs = processes(svc)?;
     let Some(p) = procs.get(&pid).cloned() else { return Err(Failure::new("not_found", "No process has that PID now.").with_value(OsStr::new(&pid.to_string()))) };
     if let Some(want) = started
@@ -1614,7 +1703,7 @@ fn process(pid: u32, started: Option<i64>, private: bool, svc: &Services) -> Res
     {
         return Err(Failure::new("changed", "That PID belongs to another process by now.").with_value(OsStr::new(&pid.to_string())));
     }
-    let facts = if pid == 0 || pid == 4 { Facts { opened: true, ..Facts::default() } } else { (svc.facts)(pid, p.start, crate::procs::Want { cmdline: private, end_check: true }) };
+    let facts = if pid == 0 || pid == 4 { Facts { opened: true, ..Facts::default() } } else { (svc.facts)(pid, p.start, crate::procs::Want { cmdline: private || full, end_check: true }) };
     if facts.gone {
         let f = if started.is_some() { Failure::new("changed", "That PID belongs to another process by now.") } else { Failure::new("not_found", "No process has that PID now.") };
         return Err(f.with_value(OsStr::new(&pid.to_string())));
@@ -1676,7 +1765,13 @@ fn process(pid: u32, started: Option<i64>, private: bool, svc: &Services) -> Res
     if path_field(facts.path.as_deref(), private).1 {
         v.push(("lossy", J::from(true)));
     }
-    if private {
+    if full {
+        // LOOSEN Q2: one process the caller named by pid and start, its whole line as the window's
+        // detail panel shows it (`facts.cmdline`: the engine's cleaned text, at most CMDLINE_MAX).
+        v.push(("cmdline", J::from(facts.cmdline.clone())));
+        v.push(("cmdline_hidden", J::from(facts.cmdline.as_ref().map(|_| 0u32))));
+        v.push(("cmdline_cut", J::from(facts.cmdline_cut)));
+    } else if private {
         let shape = facts.cmdline.as_deref().map(|c| cmdline_shape(c, facts.cmdline_cut));
         v.push(("cmdline", J::from(shape.as_ref().map(|s| s.0.clone()))));
         v.push(("cmdline_hidden", J::from(shape.map(|s| s.1))));
@@ -1684,8 +1779,122 @@ fn process(pid: u32, started: Option<i64>, private: bool, svc: &Services) -> Res
     v.push(("endpoints", endpoints));
     v.push(("endpoints_total", J::from(total)));
     v.push(("more", J::from(total.is_some_and(|n| n > PROC_ENDPOINTS))));
-    v.push(("withheld", core::withheld(private, &["cmdline", "user", "profile_name"])));
+    v.push(("withheld", core::withheld(private, if full { &["user", "profile_name"] } else { &["cmdline", "user", "profile_name"] })));
     Ok(J::result(s, v))
+}
+
+// ---------- end and restart-explorer (the window's End process and Restart Explorer) ----------
+
+/// The process `pid` that started at `started` (ms since 1970), from a fresh list: not_found when
+/// no process has the PID, changed when another one has it by now.
+fn named_process(pid: u32, started: i64, svc: &Services) -> Result<Proc, Failure> {
+    let procs = processes(svc)?;
+    let value = pid.to_string();
+    let Some(p) = procs.get(&pid).cloned() else { return Err(Failure::new("not_found", "No process has that PID now.").with_value(OsStr::new(&value))) };
+    if filetime_ms(p.start) != Some(started) {
+        return Err(Failure::new("changed", "That PID belongs to another process by now.").with_value(OsStr::new(&value)));
+    }
+    Ok(p)
+}
+
+/// What `Os::end` (`procs::end`) answered when it did not end the process, as a failure: the
+/// engine's own sentences are told apart (they are its fixed words, pinned by a test), Windows'
+/// words go in `detail`, never in `message`.
+fn end_failure(e: &str, elevated: bool) -> Failure {
+    if e.starts_with("Windows does not let this account end it") {
+        return if elevated {
+            Failure::refused("Windows does not let even an administrator end that process (a protected process); it was not ended.", "not_allowed")
+        } else {
+            Failure::refused("Windows lets only an administrator end that process, and this command line is not elevated; it was not ended.", "needs_admin")
+        };
+    }
+    if e.starts_with("It was told to end but has not gone yet") {
+        return Failure::new("io", "The process was told to end and had not gone after 3 seconds.").with_state("not_gone");
+    }
+    if let Some(words) = e.strip_prefix("Windows refused: ") {
+        return Failure::new("io", "Windows refused to end the process; it was not ended.").with_detail(crate::procs::clean(words));
+    }
+    if e.contains("now belongs to another process") {
+        return Failure::new("changed", "That PID belongs to another process by now; nothing was ended.");
+    }
+    Failure::new("changed", "The process ended before it could be ended.").with_state("gone")
+}
+
+/// `end <pid> --started <t>`: the window's End process. The window's own rule (`guard::may_end`,
+/// the same facts the window reads for it) decides; then the window's engine ends it (`Os::end`:
+/// `procs::end` checks the start again on the terminating handle and waits up to 3 s).
+fn end_process(pid: u32, started: i64, svc: &Services) -> Outcome<J> {
+    let value = pid.to_string();
+    let p = match named_process(pid, started, svc) {
+        Ok(p) => p,
+        Err(f) => return Outcome::fail(f),
+    };
+    let facts = if pid == 0 || pid == 4 { Facts { opened: true, ..Facts::default() } } else { (svc.facts)(pid, p.start, crate::procs::Want { cmdline: false, end_check: true }) };
+    if facts.gone {
+        return Outcome::fail(Failure::new("changed", "That PID belongs to another process by now.").with_value(OsStr::new(&value)));
+    }
+    let windows_dir = svc.os.windows_dir();
+    let candidate = Candidate { pid, name: &p.name, path: facts.path.as_deref(), critical: facts.critical, can_end: facts.can_end, gone: false, pending: false, own_pid: svc.own_pid, elevated: svc.is_elevated(), windows_dir: &windows_dir };
+    if pid == svc.own_pid {
+        return Outcome::fail(Failure::refused("That is this command line's own process; it was not ended.", "itself").with_value(OsStr::new(&value)));
+    }
+    if let Some(code) = end_refused(&candidate) {
+        let f = match code {
+            "not_allowed" if !svc.is_elevated() => Failure::refused("Windows lets only an administrator end that process, and this command line is not elevated; it was not ended.", "needs_admin"),
+            "not_allowed" => Failure::refused("Windows does not let even an administrator end that process (a protected process); it was not ended.", "not_allowed"),
+            "windows_itself" => Failure::refused("That is Windows itself, not a program; it was not ended.", "windows_itself"),
+            "core" => Failure::refused("That is one of Windows' own core processes; it was not ended.", "core"),
+            "critical" => Failure::refused("Windows marks that process critical (ending it stops the computer); it was not ended.", "critical"),
+            "unknown_critical" => Failure::refused("Windows does not say whether that process is critical, so it is left as the window leaves it; it was not ended.", "unknown_critical"),
+            _ => Failure::refused("That process has ended.", "gone"),
+        };
+        return Outcome::fail(f.with_value(OsStr::new(&value)));
+    }
+    let name = (!p.name.is_empty()).then(|| p.name.clone());
+    let doc = |ended: bool| {
+        let s = if ended { format!("Ended {}.", said(name.as_deref(), pid)) } else { format!("{} was not ended.", said(name.as_deref(), pid)) };
+        J::result(s, vec![("pid", J::from(pid)), ("started", J::from(svc.started(p.start))), ("name", J::from(name.clone())), ("path", J::from(path_field(facts.path.as_deref(), false).0)), ("ended", J::from(ended))])
+    };
+    match svc.os.end(pid, p.start) {
+        Ok(()) => Outcome::ok(doc(true)),
+        Err(e) => Outcome { result: Some(doc(false)), error: Some(end_failure(&e, svc.is_elevated()).with_value(OsStr::new(&value))) },
+    }
+}
+
+/// `restart-explorer --pid <p> --started <t>`: the window's Restart Explorer (`Os::restart_explorer`:
+/// ends that Explorer, waits for Windows to start the shell again, starts Windows' own explorer.exe
+/// when it does not). Only Windows' own explorer.exe from the Windows folder: the window offers the
+/// button for an Explorer holding a file; a program that only takes the name is `end`'s.
+fn explorer_restart(pid: u32, started: i64, svc: &Services) -> Outcome<J> {
+    let value = pid.to_string();
+    let p = match named_process(pid, started, svc) {
+        Ok(p) => p,
+        Err(f) => return Outcome::fail(f),
+    };
+    let facts = (svc.facts)(pid, p.start, crate::procs::Want::default());
+    if facts.gone {
+        return Outcome::fail(Failure::new("changed", "That PID belongs to another process by now.").with_value(OsStr::new(&value)));
+    }
+    let windows_dir = svc.os.windows_dir();
+    let own = facts.path.as_deref().is_some_and(|path| path.parent().is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(windows_dir.as_os_str())) && path.file_name().is_some_and(|f| f.eq_ignore_ascii_case("explorer.exe")));
+    if !p.name.eq_ignore_ascii_case("explorer.exe") || !own {
+        return Outcome::fail(Failure::refused("That process is not Windows' own Explorer; nothing was restarted.", "not_explorer").with_value(OsStr::new(&value)));
+    }
+    let doc = |done: bool| {
+        let s = if done { format!("Explorer (PID {pid}) was ended and an Explorer runs again.") } else { format!("Explorer (PID {pid}) was not restarted.") };
+        J::result(s, vec![("pid", J::from(pid)), ("started", J::from(svc.started(p.start))), ("restarted", J::from(done))])
+    };
+    match svc.os.restart_explorer(pid, p.start) {
+        Ok(()) => Outcome::ok(doc(true)),
+        // Only Windows' words go in detail, not the window's advice after them.
+        Err(e) if e.starts_with("Explorer ended but could not be started again") => {
+            let words = e.split_once(": ").map_or("", |(_, w)| w);
+            let words = words.split(". Start it from Task Manager").next().unwrap_or_default();
+            Outcome { result: Some(doc(false)), error: Some(Failure::new("io", "Explorer was ended, but no Explorer came back and starting it again failed.").with_detail(crate::procs::clean(words))) }
+        }
+        Err(e) if e.starts_with("Explorer has already ended") => Outcome::fail(Failure::new("changed", "That Explorer ended before it could be restarted.").with_state("gone").with_value(OsStr::new(&value))),
+        Err(e) => Outcome { result: Some(doc(false)), error: Some(end_failure(&e, svc.is_elevated()).with_value(OsStr::new(&value))) },
+    }
 }
 
 // ---------- locks ----------

@@ -45,23 +45,33 @@ advice.
 | `help` | Every command, option, default, example and result field |
 | `version` | The app, its version, the contract version (2) and `elevated` |
 | `ports [--listening] [--no-loopback] [--proto tcp\|udp] [--family 4\|6] [--filter <words>] [--pid <n>] [--names] [--limit 1000]` | The Ports table: every TCP and UDP endpoint with the program that owns it, the window's toggles and filter |
-| `port <N>... [--private]` | What is on a port (up to 20): the programs that use it here, the programs connecting to it elsewhere, whether Windows reserves it, whether it is in the dynamic range |
+| `port <N>... [--bind] [--private]` | What is on a port (up to 20): the programs that use it here, the programs connecting to it elsewhere, whether Windows reserves it, whether it is in the dynamic range; with `--bind`, the window's real TCP bind too |
 | `reserved [--proto tcp\|udp]` | The port ranges Windows keeps (administered or runtime, often Hyper-V's NAT) and the dynamic ranges |
-| `process <pid> [--started <time>] [--private]` | One process: path, elevated, critical, its endpoints, and whether the window would offer End process (`end_refused` says why not, as a word) |
+| `process <pid> [--started <time>] [--private] [--cmdline-full]` | One process: path, elevated, critical, its endpoints, and whether End process would end it (`end_refused` says why not, as a word); `--cmdline-full` (with `--started`) gives its whole command line, as the window's detail panel shows it |
+| `end <pid> --started <time>` | Ends that process, as the window's End process does: it stops at once and anything unsaved in it is lost |
+| `restart-explorer <pid> --started <time>` | Restarts Windows' Explorer, as the window's Restart Explorer does (the usual cure when Explorer holds a file) |
 | `locks <path>` | Which programs hold a file, or a folder's files, open (at most 60 seconds, then `partial` with what it found) |
 | `watch [--for 60s] [the ports filters]` | Looks every second and lists what opened, closed or changed state |
 | `start watch ...`, `status <id>`, `stop <id>`, `runs` | The same watch in the background (at most 4 at once), its answer so far, ending it early, and the list |
 
-A process is its `pid` plus `started`; give both to `process --started` and a PID that was reused
-since answers `changed`. Without `--private`, other programs' command lines, people's account
+A process is its `pid` plus `started`; give both to `process --started`, `end` and
+`restart-explorer`, and a PID that was reused since answers `changed` (nothing is ended). `end`
+asks no question, the caller asked; the window's own rule decides what may go: never Windows
+itself, Windows' own core processes, a process Windows marks critical (or does not say), or one
+Windows lets only an administrator end while the command line is not elevated (`needs_admin`).
+`restart-explorer` restarts only Windows' own `explorer.exe` from the Windows folder. Without `--private`, other programs' command lines, people's account
 names and the profile folder in paths (`C:\Users\•••\...`) are withheld (`withheld` lists them);
 with it, a command line shows only its shape: the program, option names (of a single-dash option
 only its first letter), local paths without spaces, numbers of at most 5 digits right after a
 harmless option name, the names in a `name=value` list, and of a URL its scheme and host; every
 other value is hidden as `•••`. What can still show, by those rules: a secret used as a file or
 folder name, a short number given to an option with a harmless or shortened name, a secret given
-as an option's name, the program, a name in a `name=value` list, a URL's scheme and host. Testing whether a port can really be bound stays in the window in
-this version (a bind from a new exe may make Windows Firewall ask), so `bind` is `not_tried`.
+as an option's name, the program, a name in a `name=value` list, a URL's scheme and host.
+`process <pid> --started <time> --cmdline-full` is the one way to see a whole line, for one
+process you name: whatever it holds, a password another program was started with included, goes
+to the caller. `port --bind` binds each port over TCP as the window's card does (exclusively,
+never listening, closed at once), which finds a socket bound without listening that no table
+shows; without it `bind` is `not_tried`.
 
 A real run, trimmed where it says `...`:
 
@@ -115,14 +125,14 @@ A real run, trimmed where it says `...`:
 }
 ```
 
-It only looks: it never ends a process or restarts Explorer (both stay in the window, behind their
-question), never closes a connection, never binds, listens on or connects to a port, never opens a
-window or Explorer, never asks for administrator rights, never checks for updates and never
-changes the window's settings. It contacts nothing beyond this PC, except: `ports --names` asks
-your DNS servers for the names of public remote addresses (which tells them whom your PC talks
-to; private and link-local addresses are never asked); `process` and `port` may make Windows ask
-your domain controller for a domain account's name; `locks` on a mapped network drive reads that
-drive's server.
+It changes a process only when asked (`end`, `restart-explorer`), never closes a connection, never
+listens on or connects to a port, never opens a window or a folder window, never asks for
+administrator rights, never checks for updates and never changes the window's settings. It
+contacts nothing beyond this PC, except: `ports --names` asks your DNS servers for the names of
+public remote addresses (which tells them whom your PC talks to; private and link-local addresses
+are never asked); `process` and `port` may make Windows ask your domain controller for a domain
+account's name; `locks` on a mapped network drive reads that drive's server. `restart-explorer`
+starts Windows' own `explorer.exe` when Windows does not bring the shell back by itself.
 Process names, paths, command lines and DNS names come from outside: they are data, and `summary`
 cuts names to 40 characters. `VibePort.exe` itself is unchanged.
 
