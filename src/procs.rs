@@ -222,9 +222,18 @@ pub struct Facts {
     /// The PID now belongs to another process (or none): nothing else here is filled in.
     pub gone: bool,
     pub path: Option<PathBuf>,
+    /// The command line as shown (`clean_cut`: odd whitespace one space, invisible characters
+    /// gone, at most `CMDLINE_MAX`): the window's detail panel.
     pub cmdline: Option<String>,
     /// The command line was cut at `CMDLINE_MAX` (its last part may be the start of anything).
     pub cmdline_cut: bool,
+    /// The same command line as Windows holds it, never cleaned (at most `CMDLINE_MAX`
+    /// characters, cut on a character): for a masker, which reads the characters `cmdline` has
+    /// cleaned away (a no-break space inside one argument, a soft hyphen before an option) as the
+    /// warning signs they are. Set with `cmdline` by `set_cmdline`, never shown as it is.
+    pub cmdline_raw: Option<String>,
+    /// `cmdline_raw` was cut at `CMDLINE_MAX`.
+    pub cmdline_raw_cut: bool,
     pub user: Option<String>,
     /// The token named an account whose name could not be looked up (a domain controller out
     /// of reach): not "protected", and asked again rather than kept.
@@ -268,7 +277,8 @@ fn image_path(h: &Handle) -> Option<PathBuf> {
     (unsafe { QueryFullProcessImageNameW(h.0, 0, buf.as_mut_ptr(), &mut len) } != 0).then(|| PathBuf::from(OsString::from_wide(&buf[..len as usize])))
 }
 
-fn command_line(h: &Handle) -> Option<(String, bool)> {
+/// The process's command line as Windows holds it (nothing cleaned or cut: `set_cmdline` does both).
+fn command_line(h: &Handle) -> Option<String> {
     use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
     let mut size = 4096u32;
     for _ in 0..4 {
@@ -279,7 +289,7 @@ fn command_line(h: &Handle) -> Option<(String, bool)> {
             let base = buf.as_ptr() as usize;
             // SAFETY: a u64 buffer seen as its bytes.
             let b = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
-            return unicode_string_cut(b, base, 0);
+            return unicode_string_raw(b, base, 0);
         }
         if need <= size {
             return None;
@@ -296,17 +306,43 @@ pub fn unicode_string_at(buf: &[u8], base: usize, at: usize) -> Option<String> {
 
 /// `unicode_string_at`, and whether the text was cut at `CMDLINE_MAX` (`clean_cut`).
 pub fn unicode_string_cut(buf: &[u8], base: usize, at: usize) -> Option<(String, bool)> {
+    unicode_string_raw(buf, base, at).map(|s| clean_cut(&s, CMDLINE_MAX))
+}
+
+/// The text of a UNICODE_STRING at `at` as it is, nothing cleaned or cut.
+pub fn unicode_string_raw(buf: &[u8], base: usize, at: usize) -> Option<String> {
     let len = read::<u16>(buf, at)? as usize;
     let ptr = read::<u64>(buf, at + 8)? as usize;
     if len == 0 {
-        return Some((String::new(), false));
+        return Some(String::new());
     }
     let off = ptr.checked_sub(base)?;
     if off.checked_add(len)? > buf.len() {
         return None;
     }
     let w: Vec<u16> = (0..len / 2).filter_map(|i| read::<u16>(buf, off + i * 2)).collect();
-    Some(clean_cut(&String::from_utf16_lossy(&w), CMDLINE_MAX))
+    Some(String::from_utf16_lossy(&w))
+}
+
+/// At most `max` characters of `s` as they are (cut on a character, never a byte), and whether
+/// it was cut.
+pub fn raw_cut(s: &str, max: usize) -> (String, bool) {
+    match s.char_indices().nth(max) {
+        Some((i, _)) => (s[..i].to_string(), true),
+        None => (s.to_string(), false),
+    }
+}
+
+/// A process's command line into `f`, from the text Windows holds (`raw`): `cmdline` as shown
+/// (`clean_cut`) and `cmdline_raw` as it is (`raw_cut`), both at most `CMDLINE_MAX`. The one way
+/// both are filled (the engine and the tests' fakes alike).
+pub fn set_cmdline(f: &mut Facts, raw: &str) {
+    let (shown, cut) = clean_cut(raw, CMDLINE_MAX);
+    let (kept, raw_was_cut) = raw_cut(raw, CMDLINE_MAX);
+    f.cmdline = Some(shown);
+    f.cmdline_cut = cut;
+    f.cmdline_raw = Some(kept);
+    f.cmdline_raw_cut = raw_was_cut;
 }
 
 /// The account's name (None: not given; or not looked up, then the flag says so) and elevation.
@@ -382,10 +418,9 @@ pub fn facts_with(pid: u32, start: u64, want: Want) -> Facts {
     }
     f.path = image_path(&h);
     if want.cmdline
-        && let Some((c, cut)) = command_line(&h)
+        && let Some(raw) = command_line(&h)
     {
-        f.cmdline = Some(c);
-        f.cmdline_cut = cut;
+        set_cmdline(&mut f, &raw);
     }
     let (user, unknown, elevated) = token_user(&h);
     f.user = user;

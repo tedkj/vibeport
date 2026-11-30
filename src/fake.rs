@@ -64,8 +64,12 @@ pub fn proc_(pid: u32, name: &str, started_secs_into_day: u64) -> Proc {
     Proc { pid, ppid: 1, name: name.into(), start: DAY + started_secs_into_day * SEC, session: 1 }
 }
 
+/// A process's facts as the engine delivers them: the command line through the engine's own
+/// `set_cmdline` (shown and raw, as `facts_with` fills them).
 fn facts(path: &str, cmd: &str, user: &str) -> Facts {
-    Facts { opened: true, gone: false, path: Some(path.into()), cmdline: Some(cmd.into()), cmdline_cut: false, user: Some(user.into()), user_unknown: false, elevated: Some(false), critical: Some(false), can_end: true }
+    let mut f = Facts { opened: true, gone: false, path: Some(path.into()), user: Some(user.into()), user_unknown: false, elevated: Some(false), critical: Some(false), can_end: true, ..Facts::default() };
+    crate::procs::set_cmdline(&mut f, cmd);
+    f
 }
 
 /// Nothing reserved; the default dynamic range (49152-65535) everywhere.

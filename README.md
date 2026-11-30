@@ -61,12 +61,17 @@ itself, Windows' own core processes, a process Windows marks critical (or does n
 Windows lets only an administrator end while the command line is not elevated (`needs_admin`).
 `restart-explorer` restarts only Windows' own `explorer.exe` from the Windows folder. Without `--private`, other programs' command lines, people's account
 names and the profile folder in paths (`C:\Users\•••\...`) are withheld (`withheld` lists them);
-with it, a command line shows only its shape: the program, option names (of a single-dash option
-only its first letter), local paths without spaces, numbers of at most 5 digits right after a
-harmless option name, the names in a `name=value` list, and of a URL its scheme and host; every
-other value is hidden as `•••`. What can still show, by those rules: a secret used as a file or
-folder name, a short number given to an option with a harmless or shortened name, a secret given
-as an option's name, the program, a name in a `name=value` list, a URL's scheme and host.
+with it, a command line shows as the program was started with it, with only the values that look
+like secrets hidden as `•••`: what follows a password, token or key option (`--password X`,
+`/pass:X`, `-pX` for a program known to take one that way), a password in a URL or in
+`user:password`, a secret's value in `Password=X` or `PGPASSWORD=X`, and the like (now and then a
+harmless value is hidden too). What it cannot promise to catch, so read a line before you pass it
+on: a secret given by position or after an option with a harmless name (`sqlplus scott/Hunter2`,
+`--note "my password is X"`), a long secret split over several unquoted words (only its first is
+hidden), a password written in lower-case letters straight after a short option for a program it
+does not know (`app.exe -psecret`), a secret that is encoded or written in a program's own way, a
+secret in a URL's path or under a harmless query name, and a secret used as a file, folder, host
+or program name, or as an option's name.
 `process <pid> --started <time> --cmdline-full` is the one way to see a whole line, for one
 process you name: whatever it holds, a password another program was started with included, goes
 to the caller. `port --bind` binds each port over TCP as the window's card does (exclusively,

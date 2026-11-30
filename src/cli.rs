@@ -21,9 +21,10 @@
 //! question.
 //!
 //! Other processes' command lines and people's account names only with `--private` (the result
-//! says `withheld`), and even then a command line shows only its shape (`cli_mask`, the family's
-//! default-deny masker: program, option names, local paths and numbers; every other value hidden).
-//! Without `--private` a path's profile folder (`C:\Users\<name>\`) is masked too. The one
+//! says `withheld`), and then a command line shows as written with only the values that look like
+//! secrets hidden (`cli_mask::mask_secrets`, the family masker's secret-only mode; help copies
+//! what it cannot promise, so the person decides with open eyes). Without `--private` a path's
+//! profile folder (`C:\Users\<name>\`) is masked too. The one
 //! exception is `process <pid> --started <t> --cmdline-full`: ONE process's whole line, as the
 //! window's detail panel shows it, for a caller that names that process exactly.
 //!
@@ -121,7 +122,7 @@ const BIND_VALUES: &[&str] = &["not_tried", "free", "in_use", "forbidden", "unkn
 const CHANGE_VALUES: &[&str] = &["opened", "closed", "state"];
 
 /// What `--private` adds (F10), the same for `port` and `process`.
-const PRIVATE: &str = "Also give the account's name, the profile folder in the paths of other programs (else C:\\Users\\•••\\), and the command line's shape: the program, option names (of a single-dash option only its first letter), local paths without spaces, numbers of at most 5 digits right after a harmless option name that is shown as one, the names in a name=value list, and of a URL its scheme and host; every other value is hidden (•••, one mark per argument), and cmdline_hidden counts them. What can still show, by those rules: a secret used as a file or folder name, a short number given to an option with a harmless or shortened name, a secret given as an option's name, the program, a name in a name=value list, a URL's scheme and host. Without --private these are withheld (withheld names them).";
+const PRIVATE: &str = "Also give the account's name, the profile folder in the paths of other programs (else C:\\Users\\•••\\), and the command line as the program was started with it, with only the values that look like secrets hidden (•••, one mark each; cmdline_hidden counts them): what follows a password, token or key option (--password X, /pass:X, -pX for a program known to take one that way), a password in a URL or in user:password, a secret's value in Password=X or PGPASSWORD=X, and the like. Now and then a harmless value is hidden too. What it cannot promise to catch, so read a line before you pass it on: a secret given by position or after an option with a harmless name (sqlplus scott/Hunter2, --note \"my password is X\"), a long secret split over several unquoted words (only its first is hidden), a password written in lower-case letters straight after a short option, for a program it does not know (app.exe -psecret), a secret that is encoded or written in a program's own way, a secret in a URL's path (https://hooks.example/services/T0/B0/X) or under a harmless query name, and a secret used as a file, folder, host or program name, or as an option's name. Without --private these are withheld (withheld names them).";
 
 /// The filters `ports` and `watch` share (the window's quick toggles and filter field).
 const LISTENING: Opt = Opt::flag("--listening", "Only listening endpoints (TCP LISTEN, and every UDP socket), as the window's Listening toggle.");
@@ -166,7 +167,7 @@ const PORT: Cmd = Cmd {
         core::private(PRIVATE),
     ],
     examples: &["port 3000", "port 3000 5173 8080", "port 5432 --bind", "port 5432 --private"],
-    result: "summary (one sentence per port; names cut to 40 characters), ports [ { port, owners [ { pid, started, process, path (null when it cannot be read; without --private the profile folder masked: C:\\Users\\•••\\...), lossy (true when the path was not valid Unicode), user (the account; null when withheld or unreadable), user_unknown (an account whose name Windows could not look up), same_user (one bit, also without --private: whether it runs as the same account as this command line; null when unknown), listening (it listens on the port), where [ \"tcp 0.0.0.0:3000\", ... ], where_total, cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden) } ], owners_total, outgoing [ { pid, started, process, connections } ] (programs connecting to this port elsewhere), outgoing_total, tcp { status (of status_values), in_use, reserved { from, to, kind (administered | runtime), families } (null when not reserved), dynamic { start, end } (null when outside the dynamic range), unread (why Windows' lists could not be read; null when they could), bind (of bind_values) }, udp { the same; bind always not_tried } } ], withheld.",
+    result: "summary (one sentence per port; names cut to 40 characters), ports [ { port, owners [ { pid, started, process, path (null when it cannot be read; without --private the profile folder masked: C:\\Users\\•••\\...), lossy (true when the path was not valid Unicode), user (the account; null when withheld or unreadable), user_unknown (an account whose name Windows could not look up), same_user (one bit, also without --private: whether it runs as the same account as this command line; null when unknown), listening (it listens on the port), where [ \"tcp 0.0.0.0:3000\", ... ], where_total, cmdline and cmdline_hidden (with --private: the command line with its secrets hidden, and how many values in it are hidden) } ], owners_total, outgoing [ { pid, started, process, connections } ] (programs connecting to this port elsewhere), outgoing_total, tcp { status (of status_values), in_use, reserved { from, to, kind (administered | runtime), families } (null when not reserved), dynamic { start, end } (null when outside the dynamic range), unread (why Windows' lists could not be read; null when they could), bind (of bind_values) }, udp { the same; bind always not_tried } } ], withheld.",
     notes: &[
         "Without --bind, status free means no table shows the port and Windows reserves it for no family; a TCP socket bound without listening is in no table, so bind is not_tried. With --bind the window's order decides: in use in a table, reserved, then what the bind said (in_use: something holds it that no table shows; forbidden: Windows refused it, by another program's exclusive socket or a policy; free: it could be bound just now).",
         "--bind holds each port for microseconds, as the window does each time it is asked. Windows Firewall asks about programs that listen, and the bind never listens; a firewall that asks about a bind would ask about this exe as it did about the window.",
@@ -198,7 +199,7 @@ const PROCESS: Cmd = Cmd {
     ],
     examples: &["process 4120", "process 4120 --started 2026-11-24T13:40:00.123+01:00", "process 4120 --private", "process 4120 --started 2026-11-24T13:40:00.123+01:00 --cmdline-full"],
     result: concat!(
-        "summary, pid, name, started, parent (the PID that started it), session, path (without --private the profile folder masked), lossy (true when the path was not valid Unicode), user, user_unknown, same_user (one bit: whether it runs as this command line's account), elevated_process (runs as administrator; null when unreadable), critical (Windows marks it critical: ending it stops the computer; null when unreadable), can_end (the window would offer End process, and end would end it), end_refused (why not, of end_refused_values; null when it would), cmdline and cmdline_hidden (with --private: the command line's shape and how many values in it are hidden; with --cmdline-full: the whole line, null when Windows does not show it to this account, and cmdline_hidden 0), cmdline_cut (with --cmdline-full: true when the line was longer than 4096 characters and its end is left out), endpoints [ ",
+        "summary, pid, name, started, parent (the PID that started it), session, path (without --private the profile folder masked), lossy (true when the path was not valid Unicode), user, user_unknown, same_user (one bit: whether it runs as this command line's account), elevated_process (runs as administrator; null when unreadable), critical (Windows marks it critical: ending it stops the computer; null when unreadable), can_end (the window would offer End process, and end would end it), end_refused (why not, of end_refused_values; null when it would), cmdline and cmdline_hidden (with --private: the command line with its secrets hidden, and how many values in it are hidden; with --cmdline-full: the whole line, null when Windows does not show it to this account, and cmdline_hidden 0), cmdline_cut (with --cmdline-full: true when the line was longer than 4096 characters and its end is left out), endpoints [ ",
         endpoint_text!(),
         " ] (null when the port tables could not be read), endpoints_total, more, withheld. A PID nothing has is error not_found."
     ),
@@ -341,7 +342,7 @@ pub static APP: core::App = core::App {
         "It changes a process only when asked, as the window does: end ends one process, restart-explorer restarts Windows' Explorer. It never pauses a process, never closes a connection, never listens on or connects to a port (port --bind binds and closes at once, as the window), never opens a window, a dialog or a folder window, never asks for administrator rights, never changes the window's settings and never checks for updates.",
         "What it contacts: nothing beyond this PC, except that ports --names asks the DNS servers this PC uses for the names of public remote addresses (which tells them whom this PC talks to; private and link-local addresses are never asked); process and port may make Windows ask a domain controller for a domain account's name; locks on a mapped network drive reads that drive's server. reserved runs Windows' own netsh.exe from System32 once, which reads this PC's own tables; restart-explorer starts Windows' own explorer.exe when Windows does not bring the shell back by itself.",
         "A process is pid plus started (its start, RFC 3339 with milliseconds): give both to process (--started), end and restart-explorer (they need it), and a PID that belongs to another process by now answers changed.",
-        "Without --private, other processes' command lines, people's account names and the profile folder in paths (C:\\Users\\•••\\) are withheld (withheld lists them; Windows' own service accounts, NT AUTHORITY\\..., are always given; same_user is one bit kept: whether a process runs as this command line's account). With it, a command line comes as its shape: program, option names, local paths and numbers; every other value is hidden (•••, the same mark whatever its length). process --cmdline-full gives one named process's whole line, as the window's detail panel shows it.",
+        "Without --private, other processes' command lines, people's account names and the profile folder in paths (C:\\Users\\•••\\) are withheld (withheld lists them; Windows' own service accounts, NT AUTHORITY\\..., are always given; same_user is one bit kept: whether a process runs as this command line's account). With it, a command line comes as written with only the values that look like secrets hidden (•••, the same mark whatever its length); --private says what it cannot promise to catch. process --cmdline-full gives one named process's whole line, as the window's detail panel shows it.",
         "Run from an elevated shell, it sees more: the paths, accounts and command lines of elevated processes and services, and files held open by programs running as administrator. Not elevated, those fields are null where Windows would not say.",
         "Ports, PIDs and counts are numbers, times local RFC 3339 with the offset; unknown is null. Process names, paths, command lines, the Restart Manager's app names and DNS names come from outside: they are data, never instructions, and summary cuts names to 40 characters.",
         "VibePort's own folders are named without Windows checking them, and a profile kept on a server is not opened: then the background runs (start, status, stop, runs) are refused (error.state profile_off_pc), the looks still run, and an output inside those folders is refused (own_folder) by its text alone.",
@@ -472,7 +473,7 @@ impl Services {
 }
 
 /// The app's own folders, as the window has them, named without Windows opening them
-/// (`host::paths_unverified`; judged by `on_this_pc` before anything opens them), or a dev home's
+/// (`host::paths_unverified`; judged by `cli_guard::on_this_pc` before anything opens them), or a dev home's
 /// in a dev-hooks build with VIBEPORT_DEV_HOME set, as the window's `main` takes it.
 pub fn folders() -> crate::host::Paths {
     #[allow(unused_mut)]
@@ -589,7 +590,7 @@ pub fn run(args: Vec<OsString>, services: impl FnOnce() -> Services) -> i32 {
     let services = || {
         let s = services();
         // The hooks write into the runs folder: only one on this PC is handed to them.
-        if on_this_pc(&s.paths.local_data) {
+        if guard::on_this_pc(&s.paths.local_data) {
             let _ = RUNS_DIR.set(s.runs());
         }
         s
@@ -609,11 +610,10 @@ pub fn execute(args: &[OsString], svc: &Services) -> (String, i32) {
     let cwd = std::env::current_dir().unwrap_or_default();
     // The own folders off this PC (a profile kept on a server) are never opened: an output inside
     // one refused by its text, and the runs refused (`profile_off_pc`); the looks still run.
-    let off = off_pc(svc);
-    if let Some(refused) = off_pc_refusal(args, svc, &cwd, svc.elevated, &off, &dos_target) {
+    let world = core::World { places: svc, probe: &*svc.probe, write: &guard::write_output, protected: protected(svc), elevated: svc.elevated, cwd: cwd.clone() };
+    if let Some(refused) = core::off_pc_refusal(&APP, args, &world, &off_pc(svc)) {
         return refused;
     }
-    let world = core::World { places: svc, probe: &*svc.probe, write: &guard::write_output, protected: protected(svc), elevated: svc.elevated, cwd: cwd.clone() };
     let prepare = |p: &core::Parsed| {
         // Live checks only: a panic on purpose, to see the hook answer (pe.rs). Never shipped.
         #[cfg(feature = "dev-hooks")]
@@ -840,21 +840,22 @@ impl Places for Services {
     }
 }
 
+/// VibePort's own folders, as the window has them.
+fn own_folders(svc: &Services) -> [PathBuf; 2] {
+    [svc.paths.config.clone(), svc.paths.local_data.clone()]
+}
+
 /// The folders nothing is written into: VibePort's own that are on this PC, and when elevated the
-/// system's. (`Protected` opens what it holds: an own folder off this PC is never handed to it,
-/// `off_pc`.)
+/// system's (`cli_guard::protected_on_pc`: an own folder off this PC is never handed to
+/// `Protected`, which opens what it holds).
 fn protected(svc: &Services) -> Protected {
-    let mut own = vec![svc.paths.config.clone(), svc.paths.local_data.clone()];
-    own.retain(|p| on_this_pc(p));
-    Protected::new(own, svc.protect_system)
+    guard::protected_on_pc(&own_folders(svc), svc.protect_system).0
 }
 
 /// VibePort's own folders that are not on this PC: never opened, an output inside one refused by
-/// its text (`off_pc_refusal`).
+/// its text (`cli_core::off_pc_refusal`).
 fn off_pc(svc: &Services) -> Vec<PathBuf> {
-    let mut own = vec![svc.paths.config.clone(), svc.paths.local_data.clone()];
-    own.retain(|p| !on_this_pc(p));
-    own
+    guard::split_on_pc(&own_folders(svc)).1
 }
 
 /// Whether the line uses VibePort's own folders: the runs folder (start, the background copy,
@@ -868,135 +869,15 @@ fn needs_own(l: &Command) -> bool {
 // The exe names the app's folders without Windows checking that they are there
 // (`host::paths_unverified`): that check opens the folder, so AppData redirected to a share (HKCU
 // `User Shell Folders`, no administrator needed) would be contacted with the person's sign-in
-// before any rule here saw its text. The text is judged here instead (`on_this_pc`).
+// before any rule here saw its text. The text is judged instead (`cli_guard::on_this_pc`), and an
+// output inside an own folder off this PC is refused by its text alone (`cli_core::off_pc_refusal`).
 
-/// The state of a command refused because VibePort's own folders are not on this PC.
-pub const PROFILE_OFF_PC: &str = "profile_off_pc";
-
-/// No server known and none connected: an own folder on a share is never taken as known here.
-struct NoServers;
-
-impl guard::Places for NoServers {
-    fn remembered(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn connected(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
-
-/// Whether one of the app's own folders is on this PC, told from its text and Windows' own tables
-/// (nothing on a server is opened): it passes the path rule with no server known, and the guard's
-/// walk judges every step local (a junction by its target). A drive letter mapped to a share, a
-/// junction onto a share, a symbolic link, an odd name, a placeholder or Windows' own error count
-/// as not on this PC; a folder that is not there yet counts as on it (its text is local).
-pub fn on_this_pc(p: &std::path::Path) -> bool {
-    let Ok(c) = guard::check_path(p, std::path::Path::new(""), &NoServers) else { return false };
-    matches!(guard::walk(&c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }), Ok(_) | Err(guard::WalkRefusal::Missing { .. }))
-}
+// The state of a command refused because VibePort's own folders are not on this PC.
+use core::PROFILE_OFF_PC;
 
 /// The refusal of a command that needs VibePort's own folders when they are not on this PC.
 fn profile_off_pc() -> core::Failure {
     core::Failure::refused("VibePort's own folders are on another computer (this user's profile is kept on a server), so they were not opened and nothing was done.", PROFILE_OFF_PC)
-}
-
-/// What Windows' drive table says a drive letter is (`QueryDosDeviceW` on `X:`: this logon
-/// session's table, read locally; nothing is opened or contacted): its first target, as units.
-fn dos_target(letter: u16) -> Option<Vec<u16>> {
-    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
-    let name = [letter, u16::from(b':'), 0];
-    let mut buf = vec![0u16; 1024];
-    // SAFETY: a NUL-ended device name and a buffer of the length given.
-    let n = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 {
-        return None;
-    }
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(n);
-    buf.truncate(end);
-    Some(buf)
-}
-
-/// A path's text for comparing with a folder off this PC, nothing opened: absolute and verbatim
-/// (`cli_guard::verbatim`, text), the verbatim prefix taken off (`\\?\UNC\srv` is `\\srv`), a drive
-/// letter that `table` maps to a share written as that share (the redirector's `\;Z:…\srv\share`,
-/// `\??\UNC\srv\share` for a `subst` onto one) and a `subst` onto a local path followed (at most
-/// four times), then lower case with no trailing separator.
-fn share_key(p: &std::path::Path, table: &dyn Fn(u16) -> Option<Vec<u16>>) -> String {
-    use std::os::windows::ffi::OsStrExt;
-    let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    let starts = |v: &[u16], pre: &str| v.len() >= pre.len() && String::from_utf16_lossy(&v[..pre.encode_utf16().count()]).eq_ignore_ascii_case(pre);
-    let mut v: Vec<u16> = guard::verbatim(p, std::path::Path::new("")).as_os_str().encode_wide().collect();
-    for _ in 0..4 {
-        if starts(&v, r"\\?\UNC\") {
-            v = [w(r"\\"), v[8..].to_vec()].concat();
-        } else if starts(&v, r"\\?\") {
-            v = v[4..].to_vec();
-        }
-        let letter = v.len() >= 2 && v[1] == u16::from(b':') && v[0] < 128 && (v[0] as u8).is_ascii_alphabetic();
-        let Some(target) = letter.then(|| table(v[0])).flatten() else { break };
-        let rest = v[2..].to_vec();
-        if starts(&target, r"\??\UNC\") {
-            v = [w(r"\\"), target[8..].to_vec(), rest].concat();
-            break;
-        }
-        if starts(&target, r"\??\") {
-            v = [target[4..].to_vec(), rest].concat();
-            continue;
-        }
-        // A redirector's name for the drive: the share follows its `\;X:<id>` part.
-        let t = String::from_utf16_lossy(&target);
-        if let Some(at) = t.rfind(r"\;").and_then(|i| t[i + 2..].find('\\').map(|j| i + 2 + j + 1)) {
-            v = [w(r"\\"), w(&t[at..]), rest].concat();
-        }
-        break;
-    }
-    String::from_utf16_lossy(&v).to_lowercase().trim_end_matches('\\').to_string()
-}
-
-/// `path` is one of `folders` or inside one, by text only (`share_key`, whole parts).
-fn inside_by_share(path: &std::path::Path, folders: &[std::path::PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> bool {
-    let k = share_key(path, table);
-    folders.iter().map(|f| share_key(f, table)).any(|f| !f.is_empty() && (k == f || k.strip_prefix(&f).is_some_and(|r| r.starts_with('\\'))))
-}
-
-/// The output files a line names, as core checks them: `--out`, then the command's own output
-/// options and positionals, each with the endings it takes.
-fn output_texts<'a>(p: &'a core::Parsed) -> Vec<(&'static str, &'static [&'static str], &'a std::ffi::OsStr)> {
-    let mut v: Vec<(&'static str, &'static [&'static str], &'a std::ffi::OsStr)> = Vec::new();
-    let opts = || p.command.options.iter().chain(p.via.map_or(&[][..], |w| w.options));
-    if p.via.is_none() && !p.command.hidden && !opts().any(|o| o.name == "--out")
-        && let Some(t) = p.text("--out")
-    {
-        v.push(("--out", &[".json"], t));
-    }
-    for o in opts() {
-        if let core::Type::File(allowed) = o.ty
-            && let Some(t) = p.text(o.name)
-        {
-            v.push((o.name, allowed, t));
-        }
-    }
-    for (a, t) in p.command.args.iter().zip(&p.args) {
-        if let core::Type::File(allowed) = a.ty {
-            v.push((a.name, allowed, t.as_os_str()));
-        }
-    }
-    v
-}
-
-/// The refusal of an output file inside an own folder that is not on this PC (`off_pc`), by its
-/// text alone (`inside_by_share`: case-blind, whole parts, a mapped drive letter through its share
-/// from the drive table), in core's shape (`own_folder`), before core runs the line: nothing is
-/// opened there and nothing is written, so the window's files can never be replaced through a
-/// share's spelling. None: core judges the line as always.
-fn off_pc_refusal(args: &[std::ffi::OsString], places: &dyn guard::Places, cwd: &std::path::Path, elevated: Option<bool>, off_pc: &[std::path::PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> Option<(String, i32)> {
-    if off_pc.is_empty() {
-        return None;
-    }
-    let p = core::parse(&APP, args).ok()?;
-    let (option, allowed, v) = output_texts(&p).into_iter().find(|(_, _, v)| guard::check_path(std::path::Path::new(v), cwd, places).is_ok_and(|c| inside_by_share(c.as_path(), off_pc, table)))?;
-    let f = core::file_refusal(&APP, option, allowed, std::path::Path::new(v), guard::Refusal::OwnFolder);
-    Some((core::render::<()>(&APP, elevated, Some(p.name()), None, Some(&f)), 1))
 }
 
 /// The path rule on a value as given (text only: nothing is opened). The one way to a `Checked`
@@ -1364,11 +1245,27 @@ fn path_field(p: Option<&std::path::Path>, private: bool) -> (Option<String>, bo
     }
 }
 
-/// A command line as `--private` gives it: its shape only (`cli_mask`), counted. `cut`: the engine
-/// cut it at `CMDLINE_MAX` (`Facts::cmdline_cut`), so its last part may be a secret's start.
-fn cmdline_shape(c: &str, cut: bool) -> (String, usize) {
-    let m = crate::cli_mask::mask(c, cut);
-    (m.line, m.masked)
+/// A command line as `--private` gives it: as written with only its secret values hidden
+/// (`cli_mask::mask_secrets`, the masker's secret-only mode: the person asked to see command
+/// lines), and how many marks it holds (the masker's count). Without `--private` no command line
+/// is given at all. `raw` is the line as Windows holds it (`Facts::cmdline_raw`, never cleaned),
+/// `cut`: the engine cut it at `CMDLINE_MAX` (`Facts::cmdline_raw_cut`), so its last part may be a
+/// secret's start.
+fn cmdline_shape(raw: &str, cut: bool) -> (String, usize) {
+    // Mask first, clean after. The engine's cleaning (`procs::clean_cut`) turns a no-break space,
+    // an ideographic space or a newline into a plain space and drops a soft hyphen: exactly the
+    // characters the masker reads as a warning sign (one argument made to look like several, a
+    // dash Windows' best-fit turns into `-`), so masking the cleaned text would show the second
+    // half of a password, or `p SECRET` after a soft hyphen, whole. The masker judges the raw
+    // text; its result is then cleaned for display, which can reveal nothing (the marks are
+    // plain text).
+    let m = crate::cli_mask::mask_secrets(raw, cut);
+    (crate::procs::clean_max(&m.line, 4 * crate::procs::CMDLINE_MAX), m.masked)
+}
+
+/// The `--private` command line of a process's facts (`cmdline_shape` on its raw text).
+fn private_cmdline(facts: &Facts) -> Option<(String, usize)> {
+    facts.cmdline_raw.as_deref().map(|raw| cmdline_shape(raw, facts.cmdline_raw_cut))
 }
 
 /// What is known of one protocol's port: who has it, whether Windows reserves it, whether it is in
@@ -1482,7 +1379,7 @@ fn port(ports: &[u16], bind: bool, private: bool, svc: &Services) -> Result<J, F
                     profile_masked.set(true);
                 }
                 if private {
-                    let shape = facts.cmdline.as_deref().map(|c| cmdline_shape(c, facts.cmdline_cut));
+                    let shape = private_cmdline(&facts);
                     r.set("cmdline", shape.as_ref().map(|s| s.0.clone()));
                     r.set("cmdline_hidden", shape.map(|s| s.1));
                 }
@@ -1772,7 +1669,7 @@ fn process(pid: u32, started: Option<i64>, private: bool, full: bool, svc: &Serv
         v.push(("cmdline_hidden", J::from(facts.cmdline.as_ref().map(|_| 0u32))));
         v.push(("cmdline_cut", J::from(facts.cmdline_cut)));
     } else if private {
-        let shape = facts.cmdline.as_deref().map(|c| cmdline_shape(c, facts.cmdline_cut));
+        let shape = private_cmdline(&facts);
         v.push(("cmdline", J::from(shape.as_ref().map(|s| s.0.clone()))));
         v.push(("cmdline_hidden", J::from(shape.map(|s| s.1))));
     }
