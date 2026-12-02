@@ -60,7 +60,7 @@ asks no question, the caller asked; the window's own rule decides what may go: n
 itself, Windows' own core processes, a process Windows marks critical (or does not say), or one
 Windows lets only an administrator end while the command line is not elevated (`needs_admin`).
 `restart-explorer` restarts only Windows' own `explorer.exe` from the Windows folder. Without `--private`, other programs' command lines, people's account
-names and the profile folder in paths (`C:\Users\•••\...`) are withheld (`withheld` lists them);
+names and the profile folder in paths (`X:\Users\•••\...`) are withheld (`withheld` lists them);
 with it, a command line shows as the program was started with it, with only the values that look
 like secrets hidden as `•••`: what follows a password, token or key option (`--password X`,
 `/pass:X`, `-pX` for a program known to take one that way), a password in a URL or in
