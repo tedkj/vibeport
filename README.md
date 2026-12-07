@@ -84,7 +84,7 @@ A real run, trimmed where it says `...`:
 > VibePort-cli.exe port 135 445 3000
 {
   "app": "vibeport",
-  "version": "0.2.0-preview",
+  "version": "0.2.1-preview",
   "contract": 2,
   "elevated": false,
   "command": "port",
@@ -150,7 +150,7 @@ Kenneth Johansen" (the certificate's name; right-click, Properties › Digital S
 the installer's SHA-256 with the one on the release page:
 
 ```powershell
-Get-FileHash .\VibePort_0.2.0-preview_x64-setup.exe
+Get-FileHash .\VibePort_0.2.1-preview_x64-setup.exe
 ```
 
 Uninstalling (Settings › Apps) removes the app and leaves your settings where they are, so a
