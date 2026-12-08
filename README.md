@@ -18,7 +18,9 @@ inside.
   that runs elevated, for one. It never ends a process Windows can't do without.
 - **Reads the reserved ranges** through Windows' own `netsh` and the open files through the
   Restart Manager, Windows' API for exactly that question.
-- **Keeps** only its settings, in `%APPDATA%\com.tedkj.vibeport`.
+- **Keeps** only its settings, in `%APPDATA%\com.tedkj.vibeport`, and the command line's
+  background watches, in `%LOCALAPPDATA%\com.tedkj.vibeport\runs` (unless `start --out` puts a
+  run file elsewhere).
 
 ## What it connects to
 
@@ -26,6 +28,11 @@ Your DNS server, to name the addresses it lists, and getvibeware.com when you pr
 "Check this install". No accounts, no ads, no telemetry. The window also asks for the names of
 private and link-local addresses (your router, a NAS), and for those Windows may ask the devices
 on your local network too (by LLMNR, mDNS or NetBIOS), not only your DNS server.
+
+"Check this install" fetches the signed release list from getvibeware.com. The signature part of
+the check stays offline, so it does not ask whether the signing certificate was revoked. It
+compares each file with the signed release list instead. An old copy of that list can hide that a
+newer version exists. It cannot make a changed file pass.
 
 ## From a script or an AI agent
 
@@ -79,6 +86,10 @@ process you name: whatever it holds, a password another program was started with
 to the caller. `port --bind` binds each port over TCP as the window's card does (exclusively,
 never listening, closed at once), which finds a socket bound without listening that no table
 shows; without it `bind` is `not_tried`.
+
+A background watch (`start watch`) leaves the terminal's job when the job allows it, so it keeps
+running after the terminal closes. `stop <id>` ends it. With `--out <file> --overwrite`, the old
+file is gone once the watch starts.
 
 A real run, trimmed where it says `...`:
 
@@ -147,7 +158,7 @@ cuts names to 40 characters. `VibePort.exe` itself is unchanged.
 
 Get the installer from [Releases](https://github.com/tedkj/vibeport/releases), or from
 [getvibeware.com](https://getvibeware.com). It installs for your user only, without admin rights.
-The installer, `VibePort.exe` and its uninstaller are code signed by "Open Source Developer Ted
+The installer, `VibePort.exe`, `VibePort-cli.exe` and the uninstaller are code signed by "Open Source Developer Ted
 Kenneth Johansen" (the certificate's name; right-click, Properties › Digital Signatures). Compare
 the installer's SHA-256 with the one on the release page:
 
@@ -155,8 +166,13 @@ the installer's SHA-256 with the one on the release page:
 Get-FileHash .\VibePort_0.2.2-preview_x64-setup.exe
 ```
 
-Uninstalling (Settings › Apps) removes the app and leaves your settings where they are, so a
-reinstall finds them.
+Builds are not reproducible yet. The hash and the signature show that your download is the
+published file. They do not show that it was built from this source.
+
+Uninstalling (Settings › Apps) removes the two exes, the licence files, the Start menu shortcut and
+the uninstall entry. Your settings (`%APPDATA%\com.tedkj.vibeport`) and the command line's
+background watches (`%LOCALAPPDATA%\com.tedkj.vibeport`) stay where they are, so a reinstall finds
+them.
 
 ## What is in this repository
 
@@ -170,7 +186,8 @@ reinstall finds them.
 
 ## Building from source
 
-You need a current stable Rust toolchain on Windows (the MSVC target).
+You need Rust on Windows (the MSVC target). `rust-toolchain.toml` pins version 1.99.1, and
+rustup picks it up by itself.
 
 ```sh
 cargo build --release --locked
@@ -178,6 +195,13 @@ cargo build --release --locked
 
 The app is then at `target\release\vibeport.exe`, its command line at
 `target\release\vibeport-cli.exe`.
+
+The test suites are kept out of this repository. Comments in the code that name a file under
+`tests/` refer to them. Short codes in comments, such as RAB-3, and mentions of SPEC or DECISIONS
+point to the author's own notes, which are not published. `cli_guard.rs`, `cli_core.rs` and
+`cli_runs.rs` are the same files in every VibeWare app that has them, byte for byte. Not every
+app uses every part of them. `cargo audit` reports 0 vulnerabilities and a handful of
+"unmaintained" notices for crates the UI toolkit (Slint) pulls in.
 
 ### Building the installer
 

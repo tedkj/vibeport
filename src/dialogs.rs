@@ -52,7 +52,11 @@ const FOS_FORCEFILESYSTEM: u32 = 0x40;
 const FOS_PATHMUSTEXIST: u32 = 0x800;
 const FOS_FILEMUSTEXIST: u32 = 0x1000;
 
+/// The vtable of a COM interface. The caller passes a live interface pointer of the type `T`
+/// describes, and uses the table only while it still holds that interface.
 unsafe fn vtbl<T>(p: Raw) -> &'static T {
+    // SAFETY: a COM interface pointer points at its vtable pointer as the first field, and `T`
+    // is `repr(C)` in the interface's method order (the caller's promise above).
     unsafe { &**(p as *mut *const T) }
 }
 
@@ -60,6 +64,8 @@ fn item_for(path: &Path) -> Option<Raw> {
     use windows_sys::Win32::UI::Shell::SHCreateItemFromParsingName;
     let w = crate::host::wide_path(path);
     let mut item: Raw = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated path that outlives the call, the IID of the interface `item` is
+    // used as, and an out pointer; on success the item is ours, and `run` releases it.
     let hr = unsafe { SHCreateItemFromParsingName(w.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, &mut item) };
     if hr >= 0 && !item.is_null() { Some(item) } else { None }
 }
@@ -68,6 +74,11 @@ fn item_for(path: &Path) -> Option<Raw> {
 fn run(owner: HWND, folder: bool, title: &str, start: Option<&Path>) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
     use windows_sys::Win32::UI::Shell::{FileOpenDialog, SIGDN_FILESYSPATH};
+    // SAFETY: COM is started on this thread and stopped at the end. Each method is called on a
+    // non-null interface that came back from a successful call, with the vtable that interface
+    // has, and each interface is released once before CoUninitialize. The title and label
+    // buffers outlive their calls. The display name is read up to its NUL and freed once with
+    // CoTaskMemFree.
     unsafe {
         CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let mut dlg: Raw = std::ptr::null_mut();
