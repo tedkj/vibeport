@@ -22,8 +22,10 @@ inside.
 
 ## What it connects to
 
-Only your DNS server, to name the addresses it lists, and getvibeware.com when you press About's
-"Check this install". No accounts, no ads, no telemetry.
+Your DNS server, to name the addresses it lists, and getvibeware.com when you press About's
+"Check this install". No accounts, no ads, no telemetry. The window also asks for the names of
+private and link-local addresses (your router, a NAS), and for those Windows may ask the devices
+on your local network too (by LLMNR, mDNS or NetBIOS), not only your DNS server.
 
 ## From a script or an AI agent
 

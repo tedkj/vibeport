@@ -175,11 +175,17 @@ pub struct SystemDns;
 impl Reverse for SystemDns {
     fn reverse(&self, ip: IpAddr) -> Lookup {
         use windows_sys::Win32::Networking::WinSock::*;
-        static START: std::sync::Once = std::sync::Once::new();
-        START.call_once(|| unsafe {
+        static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        // SAFETY: WSADATA is plain data that WSAStartup fills in; `d` lives across the call.
+        let started = *STARTED.get_or_init(|| unsafe {
             let mut d: WSADATA = std::mem::zeroed();
-            WSAStartup(0x0202, &mut d);
+            WSAStartup(0x0202, &mut d) == 0
         });
+        // Winsock did not start, so no lookup can work: each one is a failed lookup (no name
+        // shown, nothing cached as "no name").
+        if !started {
+            return Lookup::Failed;
+        }
         let mut host = vec![0u16; NI_MAXHOST as usize];
         let r = unsafe {
             match ip {
