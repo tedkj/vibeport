@@ -1,8 +1,39 @@
-// The top bar: the tabs, the filter (Ports and Reserved) or the Locks path, Pause, theme, About.
+// The top bar: the tabs, the filter (Ports and Reserved) or the Locks path, Pause, the Portable chip,
+// theme, About.
 
-import { Theme, Type, Icons, IconButton, Segmented, Field } from "@vibeware";
+import { Theme, Type, Icons, IconButton, Segmented, Field, Chamfer, TipArea } from "@vibeware";
 import { Brand } from "brand.slint";
 import { AppIcons } from "app-icons.slint";
+
+// "Portable": the copy runs from a stick, settings beside the exe (VibeRepos').
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <string> tooltip;
+    height: 22px;
+    width: lay.preferred-width;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-description: root.tooltip;
+    Chamfer {
+        width: 100%;
+        height: 100%;
+        stroke: Theme.line-strong;
+        cut: 5px;
+    }
+    lay := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    TipArea { tooltip: root.tooltip; }
+}
 
 export component TopBar inherits Rectangle {
     in property <int> tab;
@@ -12,6 +43,8 @@ export component TopBar inherits Rectangle {
     in-out property <string> lock-path;
     in property <bool> lock-path-invalid;
     in property <bool> paused;
+    in property <bool> portable;
+    in property <string> portable-tip;
     in property <bool> inert;
     callback tab-picked(int);
     callback filter-edited(string);
@@ -104,6 +137,10 @@ export component TopBar inherits Rectangle {
         }
         // Takes what the field leaves (the field stops growing at its maximum).
         Rectangle { horizontal-stretch: 0.01; }
+        if root.portable: VerticalLayout {
+            alignment: center;
+            Badge { text: "Portable"; tooltip: root.portable-tip; }
+        }
         Rectangle {
             width: 1px;
             background: Theme.line;

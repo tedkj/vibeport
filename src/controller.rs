@@ -12,6 +12,7 @@ use crate::guard::{self, Candidate};
 use crate::locks::{Held, Report};
 use crate::names::Names;
 use crate::os::{Os, OsDns};
+use crate::portable::Mode;
 use crate::prefs::{Change, Store};
 use crate::procs::{Facts, FactCache, Proc};
 use crate::tables::{Endpoint, Proto, TcpState};
@@ -87,6 +88,8 @@ pub struct Services {
     pub fetch: Fetcher<str, Fetched>,
     /// What the check holds the list to: the app, its version, the list's key, the code signer.
     pub release: Release,
+    /// Installed, or a portable copy (settings beside the exe, or in memory on a read-only stick).
+    pub mode: Mode,
 }
 
 /// A blocking call the check's worker makes.
@@ -95,7 +98,7 @@ pub type Fetcher<A, R> = Arc<dyn Fn(&A) -> R + Send + Sync>;
 impl Services {
     /// The real services. `fetch` is the release-list fetcher: `main` hands in the exe's
     /// `net::fetch_release_list`, and is the only place that names it.
-    pub fn system(wake: Arc<dyn Fn() + Send + Sync>, fetch: Fetcher<str, Fetched>) -> Services {
+    pub fn system(wake: Arc<dyn Fn() + Send + Sync>, fetch: Fetcher<str, Fetched>, mode: Mode) -> Services {
         // The exe's identity as this process started from it, taken now, before an install
         // could replace it, and handed to every check.
         let started = crate::trust::exe_identity();
@@ -125,12 +128,16 @@ impl Services {
             inspect: Arc::new(move |installed: &bool| crate::trust::inspect_from(started, &crate::trust::own_exe(), *installed)),
             fetch,
             release: Release::this(),
+            mode,
         }
     }
 }
 
 /// How often the window looks whether a running check has its answer.
 const CHECK_POLL_MS: u64 = 50;
+
+/// What Windows records of any program it runs, said in the Portable chip's tip.
+const PORTABLE_TRACE: &str = "Nothing goes to this PC's profile or registry, but Windows still records that a program ran (Prefetch, recent-programs lists), and Restart Manager, which tells who holds a file, leaves a short-lived note in the registry.";
 
 /// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE):
 /// past it the answer is `TimedOut`, whatever the site or a proxy is doing, and the thread is
@@ -372,14 +379,26 @@ impl App {
         ui.set_toasts(ModelRc::from(app.toasts.clone()));
         ui.set_check_rows(ModelRc::from(app.check_rows.clone()));
         app.show_rows(&Rows::idle());
-        // About's version line (no portable mode: always the installed copy).
+        // About's version line.
         let bits = if cfg!(target_pointer_width = "64") { "64-bit" } else { "32-bit" };
-        ui.set_about_line(s(format!("version {} · {bits} · installed for you", crate::VERSION)));
+        let how = if app.svc.mode.portable() { "portable" } else { "installed for you" };
+        ui.set_about_line(s(format!("version {} · {bits} · {how}", crate::VERSION)));
+        // The Portable chip: where the settings are, and what Windows records anyway.
+        ui.set_portable(app.svc.mode.portable());
+        let data = app.svc.mode.dir().map(|d| d.join(crate::portable::DATA).display().to_string()).unwrap_or_default();
+        ui.set_portable_tip(s(match &app.svc.mode {
+            Mode::Portable { .. } => format!("Settings are kept in {data}. {PORTABLE_TRACE}"),
+            Mode::ReadOnly { .. } => format!("{data} cannot be written: settings are kept until VibePort closes. {PORTABLE_TRACE}"),
+            Mode::Installed => String::new(),
+        }));
         ui.set_status_right(s(if elevated { "administrator" } else { "standard user" }));
         app.wire(ui);
         app.show_prefs();
         if let Some(a) = aside {
             app.toast(&format!("The settings file could not be read: kept as {}, defaults used.", a.display()), ToastKind::Error);
+        }
+        if matches!(app.svc.mode, Mode::ReadOnly { .. }) {
+            app.toast("Portable, read-only: settings will not be kept.", ToastKind::Info);
         }
         app.tab_changed();
         app
@@ -428,6 +447,11 @@ impl App {
         self.ui.upgrade()
     }
 
+    /// The status line, with `Portable · ` in front for a portable copy.
+    fn portable_status(&self, status: String) -> String {
+        if self.svc.mode.portable() && !status.is_empty() { format!("Portable · {status}") } else { status }
+    }
+
     // ---------- About's install check ----------
 
     /// "Check this install": one at a time, on a worker (it reads the files and may go online);
@@ -447,8 +471,9 @@ impl App {
         self.st.borrow_mut().check_rx = Some(rx);
         ui.set_checking(true);
         let (inspect, fetch, release) = (self.svc.inspect.clone(), self.svc.fetch.clone(), self.svc.release.clone());
-        // No portable mode: always the installed copy, so the uninstaller is checked too.
-        let installed = true;
+        // Installed: the uninstaller and the command line are checked too; a portable copy has
+        // only its exe to compare.
+        let installed = !self.svc.mode.portable();
         std::thread::spawn(move || {
             let local = inspect(&installed);
             // The exe updated or replaced under this one while it ran: nothing to compare.
@@ -1641,7 +1666,7 @@ impl App {
         }
         sync(&self.rows, rows);
         ui.set_summary(summary);
-        ui.set_status_left(s(status));
+        ui.set_status_left(s(self.portable_status(status)));
         ui.set_status_warn(warn);
         if let Some((i, seq)) = scroll {
             ui.set_scroll_to(i);
@@ -1753,7 +1778,7 @@ impl App {
         };
         sync(&self.ranges, rows);
         ui.set_reserved(info);
-        ui.set_status_left(s(status));
+        ui.set_status_left(s(self.portable_status(status)));
         ui.set_status_warn(warn);
         ui.set_filter_invalid(invalid);
         ui.set_filter_tip(s(tip));
@@ -2158,7 +2183,7 @@ impl App {
         self.st.borrow_mut().holders = sel;
         sync(&self.holders, rows);
         ui.set_lock(info);
-        ui.set_status_left(s(status));
+        ui.set_status_left(s(self.portable_status(status)));
         ui.set_status_warn(warn);
         if let Some((i, seq)) = scroll {
             ui.set_lock_scroll_to(i);

@@ -53,19 +53,31 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.iter().any(|a| a.as_encoded_bytes().starts_with(b"--")) {
         std::process::exit(2);
     }
+    // Portable (a `portable` file beside the exe, or a removable disk) is decided before any
+    // prefs are read, from the exe's final path.
+    let exe = vibeport::portable::final_path(&std::env::current_exe().unwrap_or_default());
     #[allow(unused_mut)]
-    let mut paths = vibeport::host::paths();
+    let mut mode = vibeport::portable::detect(&exe);
+    #[allow(unused_mut)]
+    let mut paths = match &mode {
+        vibeport::portable::Mode::Installed => vibeport::host::paths(),
+        vibeport::portable::Mode::Portable { dir } | vibeport::portable::Mode::ReadOnly { dir } => vibeport::portable::paths(dir),
+    };
     // Live checks and measurements only: the app's folders in a place of the developer's choosing,
-    // so nothing touches the real profile. Never in a shipped build.
+    // so nothing touches the real profile. It wins over portable. Never in a shipped build.
     #[cfg(feature = "dev-hooks")]
     if let Some(home) = std::env::var_os("VIBEPORT_DEV_HOME").map(std::path::PathBuf::from) {
         paths = vibeport::host::Paths { config: home.join("config"), local_data: home.join("local") };
+        mode = vibeport::portable::Mode::Installed;
     }
     // The probe hands back the value it was asked about, and `main` goes on with that one only: the
     // old binding is gone (`dev_probe`).
     #[cfg(feature = "dev-hooks")]
     let paths = dev_probe(paths);
-    let prefs = vibeport::prefs::Store::new(paths.config.join("prefs.json"));
+    // A write-protected stick: the saved settings are read, and changes live in memory (never
+    // the profile).
+    let file = paths.config.join("prefs.json");
+    let prefs = if matches!(mode, vibeport::portable::Mode::ReadOnly { .. }) { vibeport::prefs::Store::memory_only(file) } else { vibeport::prefs::Store::new(file) };
     let ui = vibeport::window(&prefs)?;
     // The one place that names the real release-list fetcher (tests/pe.rs checks it): every test
     // hands the controller a fake, so no test goes online. This exe's unit-test build has no
@@ -83,7 +95,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             })
         });
-    }), fetch);
+    }), fetch, mode);
     let app = App::attach(&ui, prefs.clone(), svc);
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
 

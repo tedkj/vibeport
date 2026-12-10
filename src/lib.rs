@@ -21,6 +21,7 @@ pub mod host;
 pub mod locks;
 pub mod names;
 pub mod os;
+pub mod portable;
 pub mod prefs;
 pub mod procs;
 pub mod reserved;

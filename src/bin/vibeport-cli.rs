@@ -23,6 +23,7 @@ fn main() {
     }
     // The command, its document on stdout, its exit code (tests/pe.rs checks this is all); the
     // services are built inside the command line's run, after its panic hook is in place, from the
-    // window's own folders (`cli::folders`: the dev home in a dev-hooks build).
+    // window's own folders (`cli::folders`: a portable copy's beside the exe, the dev home in a
+    // dev-hooks build).
     std::process::exit(vibeport::cli::run(std::env::args_os().skip(1).collect(), || vibeport::cli::Services::system(vibeport::cli::folders())));
 }

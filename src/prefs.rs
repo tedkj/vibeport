@@ -48,6 +48,11 @@ pub struct Store<T> {
     /// A garbled file was kept aside and this window's prefs written in its place, and nobody
     /// has told the user yet.
     garbled_new: Arc<AtomicBool>,
+    /// Never written (a portable copy whose folder cannot be written): the saved file is read,
+    /// the changes live in memory and are lost at exit.
+    memory_only: bool,
+    /// A memory-only store has read its file once: from then on its prefs are the ones in memory.
+    loaded: Arc<AtomicBool>,
 }
 
 impl<T> Clone for Store<T> {
@@ -59,6 +64,8 @@ impl<T> Clone for Store<T> {
             write: self.write.clone(),
             aside: self.aside.clone(),
             garbled_new: self.garbled_new.clone(),
+            memory_only: self.memory_only,
+            loaded: self.loaded.clone(),
         }
     }
 }
@@ -117,7 +124,18 @@ pub fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
 
 impl<T: Serialize + DeserializeOwned + Default + Clone + Send + 'static> Store<T> {
     pub fn new(path: PathBuf) -> Store<T> {
-        Store { path, changes: Default::default(), own: Default::default(), write: Default::default(), aside: Default::default(), garbled_new: Default::default() }
+        Store { path, changes: Default::default(), own: Default::default(), write: Default::default(), aside: Default::default(), garbled_new: Default::default(), memory_only: false, loaded: Default::default() }
+    }
+
+    /// A store that reads `path` but never writes anything, nor moves a garbled file aside (a
+    /// portable copy on a write-protected stick): the window's changes live in memory and are
+    /// lost at exit.
+    pub fn memory_only(path: PathBuf) -> Store<T> {
+        Store { memory_only: true, ..Store::new(path) }
+    }
+
+    pub fn is_memory_only(&self) -> bool {
+        self.memory_only
     }
 
     pub fn path(&self) -> &Path {
@@ -130,6 +148,9 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + Send + 'static> Store<T
 
     /// The prefs; defaults when missing, garbled or unreadable now. Reads only.
     pub fn load(&self) -> T {
+        if self.memory_only && self.loaded.swap(true, Ordering::SeqCst) {
+            return lock(&self.own).clone();
+        }
         let v: T = read(&self.path).unwrap_or_default();
         *lock(&self.own) = v.clone();
         v
@@ -138,6 +159,9 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + Send + 'static> Store<T
     /// As `load`, at start: a file that is there but cannot be parsed is moved aside to
     /// `prefs.json.broken` (never silently saved over), and its new name is returned to tell.
     pub fn load_at_start(&self) -> (T, Option<PathBuf>) {
+        if self.memory_only {
+            return (self.load(), None);
+        }
         let Ok(text) = std::fs::read_to_string(&self.path) else { return (self.load(), None) };
         if text.trim().is_empty() || serde_json::from_str::<T>(&text).is_ok() {
             return (self.load(), None);
@@ -173,6 +197,14 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + Send + 'static> Store<T
         let _w = lock(&self.write);
         let n = lock(&self.changes).len();
         if n == 0 {
+            return;
+        }
+        if self.memory_only {
+            let todo: Vec<Change<T>> = lock(&self.changes).drain(..n).collect();
+            let mut own = lock(&self.own);
+            for f in &todo {
+                f(&mut own);
+            }
             return;
         }
         let base = match counted_read(&self.path) {

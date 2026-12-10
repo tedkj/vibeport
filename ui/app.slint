@@ -41,6 +41,9 @@ export component AppWindow inherits Window {
     in-out property <bool> about-open;
     // About's version line and its install check (the controller's words and states).
     in property <string> about-line;
+    // A portable copy: the top bar's chip, and its tip (where the settings are kept).
+    in property <bool> portable;
+    in property <string> portable-tip;
     in property <[CheckRow]> check-rows;
     in property <bool> checking;
     in property <bool> checked;
@@ -159,6 +162,8 @@ export component AppWindow inherits Window {
                 lock-path <=> root.lock-path;
                 lock-path-invalid: root.lock-path-invalid;
                 paused: root.paused;
+                portable: root.portable;
+                portable-tip: root.portable-tip;
                 inert: root.dialog-open;
                 tab-picked(i) => { root.tab-picked(i); }
                 filter-edited(t) => { root.filter-edited(t); }

@@ -20,7 +20,12 @@ inside.
   Restart Manager, Windows' API for exactly that question.
 - **Keeps** only its settings, in `%APPDATA%\com.tedkj.vibeport`, and the command line's
   background watches, in `%LOCALAPPDATA%\com.tedkj.vibeport\runs` (unless `start --out` puts a
-  run file elsewhere).
+  run file elsewhere). Run from a USB stick (or with a file named `portable` next to the exe) it
+  keeps them in `VibePort-data` beside the exe instead, and writes nothing to the PC's profile or
+  registry. Windows still records that a program ran (Prefetch, recent-programs lists), file
+  dialogs remember the last folder, and the Restart Manager, which tells who holds a file, leaves
+  a short-lived key in the registry while it asks. On a stick that cannot be written, the
+  settings it finds there are used and changes last until VibePort closes.
 
 ## What it connects to
 
@@ -169,10 +174,16 @@ Get-FileHash .\VibePort_0.2.4_x64-setup.exe
 Builds are not reproducible yet. The hash and the signature show that your download is the
 published file. They do not show that it was built from this source.
 
+There is a portable copy too, `VibePort_<version>_x64-portable.zip`, on the same release page: the
+same two signed exes with a file named `portable` beside them, and no installer. Unzip it anywhere
+and start `VibePort.exe`; it keeps what it saves in `VibePort-data` next to the exe. Its SHA-256 is in
+`SHA256SUMS.txt` as well.
+
 Uninstalling (Settings › Apps) removes the two exes, the licence files, the Start menu shortcut and
 the uninstall entry. Your settings (`%APPDATA%\com.tedkj.vibeport`) and the command line's
 background watches (`%LOCALAPPDATA%\com.tedkj.vibeport`) stay where they are, so a reinstall finds
-them.
+them. A `VibePort-data` folder beside the exe stays too, and the uninstaller says where it is.
+Delete those folders if you want them gone.
 
 ## What is in this repository
 
@@ -206,7 +217,7 @@ VibeWare app. Not every app uses every part of it. `cargo audit` reports 0 vulne
 ### Building the installer
 
 `installer\build.ps1` builds the app and its installer,
-`target\release\bundle\VibePort_<version>_x64-setup.exe`. It needs the official NSIS 3.13:
+`target\release\bundle\VibePort_<version>_x64-setup.exe`, and the portable zip beside it. It needs the official NSIS 3.13:
 download `nsis-3.13.zip` from SourceForge (SHA-256
 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8`) and unpack it to
 `_tools\nsis-3.13` in the folder that holds this repository (`..\_tools\nsis-3.13`). The script
