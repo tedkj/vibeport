@@ -29,13 +29,13 @@ pub fn clean(s: &str) -> String {
     clean_max(s, 255)
 }
 
-/// The most of a command line shown (IN-VibePort-1): Windows allows 32K characters; the detail
+/// The most of a command line shown: Windows allows 32K characters; the detail
 /// panel shows the start and its tooltip the rest of these.
 pub const CMDLINE_MAX: usize = 4096;
 
 /// Outside text as it may be shown: invisible characters gone, runs of whitespace (a newline
 /// or tab included) one space, so nothing can split a copied line or a row, trimmed, at most
-/// `max` characters (an ellipsis marks a cut). The template's `text.rs` (IN-VibePort-1).
+/// `max` characters (an ellipsis marks a cut). The template's `text.rs`.
 pub fn clean_max(s: &str, max: usize) -> String {
     clean_cut(s, max).0
 }
@@ -83,8 +83,8 @@ pub fn clean_cut(s: &str, max: usize) -> (String, bool) {
 /// bidirectional embeddings, overrides, isolates and marks, zero-width spaces and line
 /// separators, the soft hyphen and the Unicode tag characters (U+E0000..U+E007F). The joiners
 /// U+200C (ZWNJ) and U+200D (ZWJ) are not among them: emoji sequences and Persian, Arabic and
-/// Indic names need them (family rule, 2026-10-20). The template's `text.rs` function as is
-/// (IN-VibePort-1).
+/// Indic names need them (family rule, 2026-10-20). The template's `text.rs`
+/// function as is.
 pub fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
@@ -503,14 +503,14 @@ pub fn still(pid: u32, start: u64) -> Result<bool, ()> {
 }
 
 /// The first wait before facts with a part that could not be read are asked again; it doubles
-/// with each try that fails again, up to `RETRY_MAX_MS` (R2-PORT-1).
+/// with each try that fails again, up to `RETRY_MAX_MS`.
 pub const RETRY_FIRST_MS: u64 = 5_000;
 pub const RETRY_MAX_MS: u64 = 60_000;
 
 impl Facts {
     /// A part that could not be read this time and is worth asking again: the account's name
     /// (a domain controller out of reach), or whether it is critical when End would otherwise
-    /// be offered (R2-PORT-2). Never latched: asked again on the backoff.
+    /// be offered. Never latched: asked again on the backoff.
     pub fn partial(&self) -> bool {
         !self.gone && (self.user_unknown || (self.critical.is_none() && self.can_end))
     }
@@ -573,7 +573,7 @@ impl FactCache {
 
 /// A job object whose processes end when its handle closes: when the owner drops it, and when
 /// VibePort ends however it ends (a crash, Task Manager), since Windows closes the handle then.
-/// The tests' children and netsh go in one (R-ADD-PORT-2).
+/// The tests' children and netsh go in one.
 pub struct Job(HANDLE);
 
 // SAFETY: a job handle may be used and closed from any thread.

@@ -121,7 +121,7 @@ const STATUS_VALUES: &[&str] = &["in_use", "reserved", "forbidden", "free", "unk
 const BIND_VALUES: &[&str] = &["not_tried", "free", "in_use", "forbidden", "unknown"];
 const CHANGE_VALUES: &[&str] = &["opened", "closed", "state"];
 
-/// What `--private` adds (F10), the same for `port` and `process`.
+/// What `--private` adds, the same for `port` and `process`.
 const PRIVATE: &str = "Also give the account's name, the profile folder in the paths of other programs (else X:\\Users\\•••\\), and the command line as the program was started with it, with only the values that look like secrets hidden (•••, one mark each; cmdline_hidden counts them): what follows a password, token or key option (--password X, /pass:X, -pX for a program known to take one that way), a password in a URL or in user:password, a secret's value in Password=X or PGPASSWORD=X, and the like. Now and then a harmless value is hidden too. What it cannot promise to catch, so read a line before you pass it on: a secret given by position or after an option with a harmless name (sqlplus scott/Hunter2, --note \"my password is X\"), a long secret split over several unquoted words (only its first is hidden), a password written in lower-case letters straight after a short option, for a program it does not know (app.exe -psecret), a secret that is encoded or written in a program's own way, a secret in a URL's path (https://hooks.example/services/T0/B0/X) or under a harmless query name, and a secret used as a file, folder, host or program name, or as an option's name. Without --private these are withheld (withheld names them).";
 
 /// The filters `ports` and `watch` share (the window's quick toggles and filter field).
@@ -827,7 +827,7 @@ fn body(l: Command, call: &Call, svc: &Services) -> Outcome<J> {
 //
 // Output files (`--out`, `start --out`) are core's: checked before the command runs, written with
 // the guard's writers. VibePort judges the path `locks` looks at (`check`, the path rule's text
-// test, F13, then the probe), the run files it reads (`status <file>`, a recorded place) and the
+// test, then the probe), the run files it reads (`status <file>`, a recorded place) and the
 // run file's place as a background copy takes it (`run_file_place`). It remembers no places, so a
 // share path passes only on a server with a drive letter mapped to it.
 
@@ -1194,7 +1194,7 @@ fn ports(f: &Filters, names: bool, call: &Call, svc: &Services) -> Result<J, Fai
 // ---------- port ----------
 
 /// A process's account, as given: Windows' own service accounts always, people's only with
-/// `--private` (F10).
+/// `--private`.
 fn shown_user(user: Option<&str>, private: bool) -> Option<String> {
     user.filter(|u| private || u.to_ascii_uppercase().starts_with("NT AUTHORITY\\")).map(str::to_string)
 }
@@ -1210,7 +1210,7 @@ fn own_user(svc: &Services) -> Option<String> {
 }
 
 /// A path as given without `--private`: the profile folder's name in `X:\Users\<name>\...`
-/// masked (F10: the account's name, which `user` withholds), Windows' shared profiles kept. True
+/// masked (the account's name, which `user` withholds), Windows' shared profiles kept. True
 /// beside it when something was masked.
 fn shown_path(p: &str, private: bool) -> (String, bool) {
     let b = p.as_bytes();
@@ -1355,7 +1355,7 @@ fn port(ports: &[u16], bind: bool, private: bool, svc: &Services) -> Result<J, F
             .iter()
             .take(OWNERS_LISTED)
             .map(|o| {
-                // Only the owners are opened (review: no PROCESS_TERMINATE probe of every process).
+                // Only the owners are opened (no PROCESS_TERMINATE probe of every process).
                 let facts = if o.pid == 0 || o.pid == 4 { Facts::default() } else { (svc.facts)(o.pid, o.start, crate::procs::Want { cmdline: private, end_check: false }) };
                 let (path, lossy, masked) = path_field(facts.path.as_deref(), private);
                 let own_user = own.get_or_init(|| own_user(svc));
@@ -1663,7 +1663,7 @@ fn process(pid: u32, started: Option<i64>, private: bool, full: bool, svc: &Serv
         v.push(("lossy", J::from(true)));
     }
     if full {
-        // LOOSEN Q2: one process the caller named by pid and start, its whole line as the window's
+        // One process the caller named by pid and start, its whole line as the window's
         // detail panel shows it (`facts.cmdline`: the engine's cleaned text, at most CMDLINE_MAX).
         v.push(("cmdline", J::from(facts.cmdline.clone())));
         v.push(("cmdline_hidden", J::from(facts.cmdline.as_ref().map(|_| 0u32))));
@@ -1869,7 +1869,7 @@ fn locks(arg: &OsStr, svc: &Services) -> Outcome<J> {
 }
 
 fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
-    // The path rule on the text first (F13: a share only on a server with a drive letter mapped to
+    // The path rule on the text first (a share only on a server with a drive letter mapped to
     // it, no device, stream or namespace form), then the probe: nothing opens it before.
     let c = check(arg, "target", svc)?;
     let shown = c.shown();
@@ -2680,7 +2680,7 @@ fn not_run_file(p: &Path) -> Failure {
 }
 
 /// A run whose copy is gone (killed, or ended by a crash the panic hook could not mark), settled
-/// (F22, `cli_runs::settle`: only once no copy holds the run's lock): its file rewritten from its
+/// (`cli_runs::settle`: only once no copy holds the run's lock): its file rewritten from its
 /// own typed fields with state failed and error io `ended_unfinished`. None when it could not be.
 fn settle_dead(cfg: &cli_runs::Config, host: &RunHost, id: &str) -> Option<cli_runs::Settle> {
     let rewrite = |rf: &cli_runs::RunFile| -> cli_runs::Settled {

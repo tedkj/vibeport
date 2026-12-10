@@ -97,7 +97,7 @@ impl Services {
     /// `net::fetch_release_list`, and is the only place that names it.
     pub fn system(wake: Arc<dyn Fn() + Send + Sync>, fetch: Fetcher<str, Fetched>) -> Services {
         // The exe's identity as this process started from it, taken now, before an install
-        // could replace it, and handed to every check (FED3, RVD7).
+        // could replace it, and handed to every check.
         let started = crate::trust::exe_identity();
         let t0 = std::time::Instant::now();
         Services {
@@ -132,7 +132,7 @@ impl Services {
 /// How often the window looks whether a running check has its answer.
 const CHECK_POLL_MS: u64 = 50;
 
-/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE, review RAB-3):
+/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE):
 /// past it the answer is `TimedOut`, whatever the site or a proxy is doing, and the thread is
 /// left to end by itself (the real fetcher's read loop stops at the same deadline, and WinHTTP's
 /// own timeouts bound each step); its late answer goes nowhere.
@@ -164,7 +164,7 @@ struct Inbox {
     bind: Option<(u64, u16, [Bind; 2])>,
 }
 
-/// The last test bind of the port asked about (R-ADD-PORT-1).
+/// The last test bind of the port asked about.
 #[derive(Clone, Debug, Default)]
 struct Bound {
     port: u16,
@@ -451,7 +451,7 @@ impl App {
         let installed = true;
         std::thread::spawn(move || {
             let local = inspect(&installed);
-            // The exe updated or replaced under this one while it ran: nothing to compare (FED3).
+            // The exe updated or replaced under this one while it ran: nothing to compare.
             let rows = if local.replaced {
                 crate::check::replaced_rows(&release, &local)
             } else {
@@ -552,8 +552,8 @@ impl App {
     /// At exit (and when a test's window goes): the changes still queued go to the store first
     /// (at most two seconds), which then writes what is unwritten onto the file as it is now, on
     /// a thread of its own, waited for at most two seconds too: a prefs file on a share that
-    /// stopped answering never holds the window's thread for good (VibePing PING-8, review
-    /// X15CON-4). A prefs thread still busy then is not waited for: at exit the process ends it,
+    /// stopped answering never holds the window's thread for good (as in VibePing).
+    /// A prefs thread still busy then is not waited for: at exit the process ends it,
     /// and the changes it had not written are lost, unsaid. A file that still cannot be read gets
     /// nothing (the change is lost, the other instance's prefs are not).
     pub fn close_prefs(&self) {
@@ -809,7 +809,7 @@ impl App {
     /// A real bind of the port asked about, TCP, IPv4 and IPv6, on a worker: when the question
     /// is new, with each read of the reserved ranges, and when the tables start or stop showing
     /// it in use. Each carries its number; an older answer does nothing. A bind holds the port
-    /// for microseconds, a few times a minute at most (R-ADD-PORT-1). UDP is never bound: the
+    /// for microseconds, a few times a minute at most. UDP is never bound: the
     /// UDP table lists every bound UDP socket, and a fixed-port UDP bind on the any-address would
     /// make Windows Firewall ask the user about VibePort (11-04).
     fn test_port(&self) {
@@ -947,7 +947,7 @@ impl App {
     /// The facts of a process, or None while they are first read (asked for once). Facts with
     /// a part that could not be read stay as they are while that part is asked again, on a
     /// backoff and on a worker of its own (a lookup that hangs for seconds never holds up
-    /// another process's first read): R2-PORT-1, R2-PORT-2.
+    /// another process's first read).
     fn facts_of(&self, pid: u32, start: u64) -> Option<Facts> {
         let now = (self.svc.clock)();
         let cached = {
@@ -1737,7 +1737,7 @@ impl App {
                     let count = if out.len() == all.len() { view::plural(all.len(), "range", "ranges") } else { format!("{} of {}", out.len(), view::plural(all.len(), "range", "ranges")) };
                     let at = self.svc.os.local(st.reserved_time).map(view::clock).unwrap_or_default();
                     // IN USE BY and the card's "in use" come from the tables of that moment, read
-                    // with each read of the ranges, not every second here (R-ADD-PORT-3).
+                    // with each read of the ranges, not every second here.
                     let endpoints = if st.have_tables { format!("endpoints at {}", self.svc.os.local(st.updated).map(view::clock).unwrap_or_default()) } else { "endpoints not read yet".into() };
                     let base = format!("{count} · {} reserved · read at {at} · {endpoints} · read again every minute", view::plural(ports, "port", "ports"));
                     match failures.first() {

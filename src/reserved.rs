@@ -1,5 +1,5 @@
 //! The ports Windows keeps from programs: the excluded (reserved) port ranges and the dynamic
-//! range, for TCP and UDP, IPv4 and IPv6 (SPEC §6).
+//! range, for TCP and UDP, IPv4 and IPv6.
 //!
 //! No documented Win32 call lists the excluded ranges (iphlpapi only creates, deletes and looks
 //! up persistent reservations by token; netsh reads them through the undocumented NSI), so they
@@ -296,7 +296,7 @@ pub fn run(exe: &std::path::Path, args: &[&str], dir: &std::path::Path, input: &
         .spawn()
         .map_err(|e| format!("netsh could not be started: {e}"))?;
     // In a job that ends it with VibePort, however VibePort ends: a netsh wedged in NSI reads
-    // no standard input, so its end of file would not stop it (R-ADD-PORT-2). Held to the end
+    // no standard input, so its end of file would not stop it. Held to the end
     // of this call; one that cannot be made leaves the timeout as the only guard.
     let _job = crate::procs::Job::new().and_then(|j| j.take(&child).map(|_| j)).ok();
     let mut out = child.stdout.take().ok_or("netsh could not be started: no output")?;
@@ -417,7 +417,7 @@ pub struct PortState {
     pub reserve: Option<Reserve>,
     pub dynamic: Option<Result<Option<Dynamic>, String>>,
     /// What a real bind of it said (None: not tried yet). "Usable" is this answer; the tables
-    /// say who has it when they can (R-ADD-PORT-1).
+    /// say who has it when they can.
     pub bind: Option<Bind>,
 }
 

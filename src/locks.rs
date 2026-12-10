@@ -11,7 +11,7 @@
 //! free file costs ~0.05 ms), so every level of splitting costs about one first session, and
 //! the first held file is named after about 1/(FAN-1) of one. Eight parts a level (four levels
 //! for 2000 files) instead of halves (eleven) costs a third as much; a budget of sessions or a
-//! fixed 2 s was no bound at all or named nothing (POA-2, POR-1). So the budget follows the
+//! fixed 2 s was no bound at all or named nothing. So the budget follows the
 //! first session: four of them (all of a few levels), at least 5 s, at most 15 s.
 //!
 //! The Restart Manager takes no path of 260 UTF-16 units or more (os error 29, whatever

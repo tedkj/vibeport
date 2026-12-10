@@ -14,7 +14,7 @@ export component ConfirmDialog {
         height: root.height;
         title: root.title;
         dialog-width: 440px;
-        // Enter does not end a process: only a click or the focused button does (copy-ux M2).
+        // Enter does not end a process: only a click or the focused button does.
         enter-accepts: false;
         cancelled => { root.cancelled(); }
         accepted => { root.accepted(); }

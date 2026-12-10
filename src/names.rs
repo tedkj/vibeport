@@ -3,7 +3,7 @@
 //! shown. A lookup that failed (no answer, a DNS server that is down) is not an answer: it is
 //! asked again after `RETRY`, never cached as "no name". The window is woken once per batch of
 //! answers, not once per answer. At most `QUEUE` lookups wait; past that an address is asked
-//! by a later refresh (SNB2).
+//! by a later refresh.
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
@@ -37,8 +37,8 @@ pub fn askable(ip: IpAddr) -> bool {
 }
 
 /// A name from the network: cleaned as all outside text (`procs::clean`: the template's
-/// invisible characters gone, whitespace one space, at most 255 characters; IN-VibePort-1), no
-/// trailing dot: dots and spaces at the end go together until neither is left (RIN2-8).
+/// invisible characters gone, whitespace one space, at most 255 characters), no
+/// trailing dot: dots and spaces at the end go together until neither is left.
 pub fn clean(name: &str) -> Option<String> {
     let s = crate::procs::clean(name);
     let s = s.trim_end_matches(['.', ' ']).to_string();
@@ -49,7 +49,7 @@ pub fn clean(name: &str) -> Option<String> {
 const WORKERS: usize = 4;
 
 /// Lookups waiting for a worker at most; one past it is not asked now, and asked again by a
-/// later refresh (SNB2, as VibeTrace's IN-VibeTrace-1). Spoofed SYNs from rotating sources
+/// later refresh (as in VibeTrace). Spoofed SYNs from rotating sources
 /// bring new remote addresses faster than four workers answer them.
 pub const QUEUE: usize = 256;
 
@@ -137,7 +137,7 @@ impl Names {
             tx
         });
         if let Err(mpsc::TrySendError::Full(_)) = tx.try_send(ip) {
-            // The queue is full (SNB2): not asked now. Forgotten as asked, so the next refresh
+            // The queue is full: not asked now. Forgotten as asked, so the next refresh
             // that still shows the address asks again; nothing waits without end.
             self.asked.lock().unwrap().remove(&ip);
         }
