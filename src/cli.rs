@@ -2491,9 +2491,13 @@ fn start_watch(a: &WatchArgs, copy: Vec<OsString>, call: &Call, svc: &Services) 
     let cfg = svc.runs_config();
     // A portable copy that never saved anything has no VibePort-data yet, and the run machinery
     // makes only the folders below it. A failure here (a read-only stick) shows as the run
-    // machinery's own refusal next.
+    // machinery's own refusal next. A link at that name is refused here: the run machinery
+    // would go through it.
     if let Some(d) = &svc.portable {
         let _ = crate::portable::make_data_root(d);
+        if crate::portable::data_root_is_link(d) {
+            return Err(Failure::refused("VibePort-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(&d.join(crate::portable::DATA)));
+        }
     }
     let host = RunHost { svc };
     let now = (svc.now_ms)();
