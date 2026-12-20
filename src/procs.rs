@@ -438,7 +438,7 @@ pub fn facts_with(pid: u32, start: u64, want: Want) -> Facts {
 /// start time is checked on the handle that ends it: a PID handed to a new process since it was
 /// shown is never touched. Whether Windows marks it critical is read again while that handle is
 /// held: a process can mark itself critical after its facts were read, and ending it then would
-/// stop the computer.
+/// stop the computer. It is ended only when that read says it is not critical.
 pub fn end(pid: u32, start: u64) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
@@ -455,10 +455,9 @@ pub fn end(pid: u32, start: u64) -> Result<(), String> {
         _ => return Err(format!("It has already ended (PID {pid} now belongs to another process).")),
     }
     // Read as `facts_with` reads it. While `h` is held the PID cannot pass to another process, so
-    // the second open by PID is the same process. An answer that cannot be read is left to the
-    // callers' own rule (`guard::may_end` never offers such a process), as before.
-    if break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2))) == Some(true) {
-        return Err("Windows marks it critical (ending it would stop the computer).".into());
+    // the second open by PID is the same process.
+    if let Some(why) = critical_refusal(break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2)))) {
+        return Err(why.into());
     }
     if unsafe { TerminateProcess(h.0, 1) } == 0 {
         return Err(format!("Windows refused: {}", std::io::Error::last_os_error()));
@@ -467,6 +466,17 @@ pub fn end(pid: u32, start: u64) -> Result<(), String> {
         return Err("It was told to end but has not gone yet.".into());
     }
     Ok(())
+}
+
+/// What `end`'s fresh read of the critical flag lets it do: only a "not critical" ends the
+/// process. An answer that could not be read refuses as "critical" does: the window's End may
+/// rest on facts read earlier, and ending a critical process stops the computer.
+fn critical_refusal(critical: Option<bool>) -> Option<&'static str> {
+    match critical {
+        Some(false) => None,
+        Some(true) => Some("Windows marks it critical (ending it would stop the computer)."),
+        None => Some("Windows does not say whether it is critical (ending it could stop the computer)."),
+    }
 }
 
 /// This process runs elevated.

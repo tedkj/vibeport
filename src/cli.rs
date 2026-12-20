@@ -235,7 +235,7 @@ const RESTART_EXPLORER: Cmd = Cmd {
     args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "Explorer's process ID, as locks, ports or process gave it." }],
     options: &[STARTED_NEEDED],
     examples: &["restart-explorer 5520 --started 2026-11-24T08:01:02.345+01:00"],
-    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed), changed (the PID belongs to another process by now), not_found, or io (Explorer ended but no new one came back; Windows' words in detail).",
+    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed; critical or unknown_critical: Windows marks it critical or does not say whether it is), changed (the PID belongs to another process by now), not_found, or io (Explorer ended but no new one came back; Windows' words in detail).",
     notes: &[
         "It ends that Explorer and waits up to 4 seconds for Windows to start the shell again; if it does not, it starts Windows' own explorer.exe from the Windows folder. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
     ],
@@ -1777,6 +1777,10 @@ fn end_failure(e: &str, elevated: bool) -> Failure {
     // Marked critical after its facts were read: the engine read it again before ending it.
     if e.starts_with("Windows marks it critical") {
         return Failure::refused("Windows marks that process critical (ending it stops the computer); it was not ended.", "critical");
+    }
+    // The engine's read on that handle got no answer: refused as the window's rule refuses it.
+    if e.starts_with("Windows does not say whether it is critical") {
+        return Failure::refused("Windows does not say whether that process is critical, so it is left as the window leaves it; it was not ended.", "unknown_critical");
     }
     if let Some(words) = e.strip_prefix("Windows refused: ") {
         return Failure::new("io", "Windows refused to end the process; it was not ended.").with_detail(crate::procs::clean(words));
