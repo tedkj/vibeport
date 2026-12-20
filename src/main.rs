@@ -61,7 +61,7 @@ fn main() -> Result<(), slint::PlatformError> {
     #[allow(unused_mut)]
     let mut paths = match &mode {
         vibeport::portable::Mode::Installed => vibeport::host::paths(),
-        vibeport::portable::Mode::Portable { dir } | vibeport::portable::Mode::ReadOnly { dir } => vibeport::portable::paths(dir),
+        vibeport::portable::Mode::Portable { dir } | vibeport::portable::Mode::ReadOnly { dir, .. } => vibeport::portable::paths(dir),
     };
     // Live checks and measurements only: the app's folders in a place of the developer's choosing,
     // so nothing touches the real profile. It wins over portable. Never in a shipped build.
