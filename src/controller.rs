@@ -2239,11 +2239,11 @@ impl App {
     }
 }
 
-/// The processes with an open endpoint of the row's protocol whose local port is in its range:
-/// (pid, name), by name (a total order: pid and start end it).
+/// The processes with an open endpoint of the row's protocol and of a family the row lists whose
+/// local port is in its range: (pid, name), by name (a total order: pid and start end it).
 fn in_use(r: &crate::reserved::RangeRow, open: &[&Line]) -> Vec<(u32, String)> {
     let mut v: Vec<(u32, u64, String)> = Vec::new();
-    for l in open.iter().filter(|l| l.ep.proto == r.proto && r.range.contains(l.ep.local.port())) {
+    for l in open.iter().filter(|l| l.ep.proto == r.proto && r.range.contains(l.ep.local.port()) && if l.ep.v6() { r.v6 } else { r.v4 }) {
         if !v.iter().any(|x| x.0 == l.key.pid && x.1 == l.key.start) {
             v.push((l.key.pid, l.key.start, crate::procs::clean(&l.name)));
         }
