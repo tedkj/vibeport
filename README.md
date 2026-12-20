@@ -22,10 +22,12 @@ inside.
   background watches, in `%LOCALAPPDATA%\com.tedkj.vibeport\runs` (unless `start --out` puts a
   run file elsewhere). Run from a USB stick (or with a file named `portable` next to the exe) it
   keeps them in `VibePort-data` beside the exe instead, and writes nothing to the PC's profile or
-  registry. Windows still records that a program ran (Prefetch, recent-programs lists), file
-  dialogs remember the last folder, and the Restart Manager, which tells who holds a file, leaves
-  a short-lived key in the registry while it asks. On a stick that cannot be written, the
-  settings it finds there are used and changes last until VibePort closes.
+  registry. A copy on the drive that holds Windows or your AppData folder is never taken for a
+  stick: only a file named `portable` makes it portable. Windows still records that a program
+  ran (Prefetch, recent-programs lists), file dialogs remember the last folder, and the Restart
+  Manager, which tells who holds a file, leaves a short-lived key in the registry while it asks.
+  On a stick that cannot be written, the settings it finds there are used and changes last until
+  VibePort closes.
 
 ## What it connects to
 
