@@ -436,10 +436,12 @@ pub fn facts_with(pid: u32, start: u64, want: Want) -> Facts {
 
 /// End the process `pid` that started at `start`, and wait (up to 3 s) until it is gone. The
 /// start time is checked on the handle that ends it: a PID handed to a new process since it was
-/// shown is never touched.
+/// shown is never touched. Whether Windows marks it critical is read again while that handle is
+/// held: a process can mark itself critical after its facts were read, and ending it then would
+/// stop the computer.
 pub fn end(pid: u32, start: u64) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, WAIT_OBJECT_0};
-    use windows_sys::Win32::System::Threading::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
     let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE) else {
         let e = unsafe { GetLastError() };
         return Err(if e == ERROR_ACCESS_DENIED {
@@ -451,6 +453,12 @@ pub fn end(pid: u32, start: u64) -> Result<(), String> {
     match start_of(&h) {
         Some(s) if start == 0 || s == start => {}
         _ => return Err(format!("It has already ended (PID {pid} now belongs to another process).")),
+    }
+    // Read as `facts_with` reads it. While `h` is held the PID cannot pass to another process, so
+    // the second open by PID is the same process. An answer that cannot be read is left to the
+    // callers' own rule (`guard::may_end` never offers such a process), as before.
+    if break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2))) == Some(true) {
+        return Err("Windows marks it critical (ending it would stop the computer).".into());
     }
     if unsafe { TerminateProcess(h.0, 1) } == 0 {
         return Err(format!("Windows refused: {}", std::io::Error::last_os_error()));

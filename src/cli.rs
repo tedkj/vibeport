@@ -1751,6 +1751,10 @@ fn end_failure(e: &str, elevated: bool) -> Failure {
     if e.starts_with("It was told to end but has not gone yet") {
         return Failure::new("io", "The process was told to end and had not gone after 3 seconds.").with_state("not_gone");
     }
+    // Marked critical after its facts were read: the engine read it again before ending it.
+    if e.starts_with("Windows marks it critical") {
+        return Failure::refused("Windows marks that process critical (ending it stops the computer); it was not ended.", "critical");
+    }
     if let Some(words) = e.strip_prefix("Windows refused: ") {
         return Failure::new("io", "Windows refused to end the process; it was not ended.").with_detail(crate::procs::clean(words));
     }
