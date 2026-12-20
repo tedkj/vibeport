@@ -182,7 +182,7 @@ const RESERVED: Cmd = Cmd {
     purpose: "The port ranges Windows keeps from programs (excluded ranges, administered or held at runtime, often by Hyper-V's NAT for WSL and Docker) and the dynamic ranges (the window's Reserved tab).",
     options: &[PROTO, core::limit(1, RANGES_MAX, RANGES_LIMIT, "How many ranges are listed.")],
     examples: &["reserved", "reserved --proto tcp"],
-    result: "summary, ranges [ { proto, families (ipv4, ipv6), from, to, ports, kind (administered | runtime), in_use_by [ { pid, started, process } ] (programs with an endpoint in it now; null when the port tables could not be read), in_use_total } ], ranges_total, more, dynamic { tcp { ipv4 { start, count, end }, ipv6 }, udp { ... } } (null for a family that could not be read), unreadable [ { what, detail } ] (what could not be read, netsh's words in detail), warnings [ { code, proto, family, start, default_start, needs_admin } ] (code dynamic_below_default: the dynamic range starts below 49152, so reservations land among development ports; moving it back needs administrator rights).",
+    result: "summary, ranges [ { proto, families (ipv4, ipv6), from, to, ports, kind (administered | runtime), in_use_by [ { pid, started, process } ] (programs with an endpoint in it now; null when the port tables could not be read), in_use_total } ], ranges_total, more, dynamic { tcp { ipv4 { start, count, end }, ipv6 }, udp { ... } } (null for a family that could not be read), unreadable [ { what, detail } ] (what could not be read, netsh's words in detail), warnings [ { code, proto, family, start, default_start, needs_admin } ] (code dynamic_below_default: the dynamic range starts below 49152, so reservations land among development ports; moving it back needs administrator rights). When no list of reserved ranges for the protocols asked about could be read, the answer comes with error io (state unreadable).",
     notes: &["Read with one run of Windows' own netsh.exe (System32, no window, ended after 10 seconds), which reads this PC's own tables: nothing goes over the network."],
     values: &[("kind", &["administered", "runtime"]), ("code", &["dynamic_below_default"])],
     ..Cmd::EMPTY
@@ -831,7 +831,7 @@ fn body(l: Command, call: &Call, svc: &Services) -> Outcome<J> {
         Command::Core => return Outcome { result: None, error: None },
         Command::Ports { f, names } => ports(&f, names, call, svc),
         Command::Port { ports, bind, private } => port(&ports, bind, private, svc),
-        Command::Reserved { proto } => Ok(reserved(proto, call, svc)),
+        Command::Reserved { proto } => return reserved(proto, call, svc),
         Command::Process { pid, started, private, full } => process(pid, started, private, full, svc),
         Command::End { pid, started } => return end_process(pid, started, svc),
         Command::Explorer { pid, started } => return explorer_restart(pid, started, svc),
@@ -1484,7 +1484,7 @@ fn port_sentence(n: u16, owners: &[Owner], status: (&str, &str), tcp: &J, udp: &
 
 // ---------- reserved ----------
 
-fn reserved(proto: Option<Proto>, call: &Call, svc: &Services) -> J {
+fn reserved(proto: Option<Proto>, call: &Call, svc: &Services) -> Outcome<J> {
     use crate::reserved::slot;
     let snap = svc.os.reserved();
     // Who is in each range now: the port tables (a reserved range with a process in it is one a
@@ -1566,8 +1566,14 @@ fn reserved(proto: Option<Proto>, call: &Call, svc: &Services) -> J {
         Ok(d) => format!("{} {}-{}", p.name(), d.start, d.end()),
         Err(_) => format!("{} unknown", p.name()),
     };
+    // "No range" only when every list of reserved ranges asked about was read, as the window says it.
+    let asked: Vec<usize> = (0..4).filter(|i| proto.is_none_or(|p| crate::reserved::SLOTS[*i].0 == p)).collect();
+    let unread_lists: Vec<&String> = asked.iter().filter_map(|i| snap.excluded[*i].as_ref().err()).collect();
+    let none_read = unread_lists.len() == asked.len();
     let mut s = match rows.len() {
-        0 => "Windows reserves no port range".to_string(),
+        0 if unread_lists.is_empty() => "Windows reserves no port range".to_string(),
+        0 if none_read => "The reserved ranges could not be read".to_string(),
+        0 => "No reserved range among the lists that could be read".to_string(),
         n => format!("Windows reserves {} ({tcp_n} TCP, {udp_n} UDP; {runtime} runtime, {admin} administered)", count(n as u64, "port range", "port ranges")),
     };
     s.push_str(&format!(". Dynamic ranges: {}, {}.", span(Proto::Tcp), span(Proto::Udp)));
@@ -1582,7 +1588,9 @@ fn reserved(proto: Option<Proto>, call: &Call, svc: &Services) -> J {
     result.set("dynamic", dynamic);
     result.set("unreadable", J::Arr(unreadable));
     result.set("warnings", J::Arr(warnings));
-    result
+    // The command's whole job failed: the answer above goes with an error, so the exit code is 1.
+    let error = none_read.then(|| Failure::new("io", "The reserved ranges could not be read.").with_state("unreadable").with_detail(crate::procs::clean(unread_lists[0])));
+    Outcome { result: Some(result), error }
 }
 
 // ---------- process ----------
