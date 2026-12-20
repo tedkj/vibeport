@@ -1990,7 +1990,14 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
     } else {
         Vec::new()
     };
-    let held_files: usize = holders.iter().map(|h| h.files.len()).sum();
+    // Files held, each once however many programs hold it; a holder of files not told apart
+    // holds one or more of them, so the number is then a floor.
+    let held_files = holders.iter().flat_map(|h| h.files.iter()).collect::<HashSet<_>>().len();
+    let held_files = match (holders.iter().any(|h| h.among > 0), held_files) {
+        (false, n) => n.to_string(),
+        (true, 0) => "some".to_string(),
+        (true, n) => format!("at least {n}"),
+    };
     let names: Vec<String> = holders.iter().take(3).map(|h| said(name_of(&h.holder).or_else(|| (!h.holder.app.is_empty()).then(|| h.holder.app.clone())).as_deref(), h.holder.pid)).collect();
     let mut s = match (holders.len(), is_dir) {
         (0, _) if stuck => "The check did not answer within its 60 seconds, so it cannot say who holds it.".to_string(),
