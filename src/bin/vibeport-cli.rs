@@ -1,6 +1,6 @@
 // VibePort-cli.exe: VibePort's command line for scripts and AI agents (src/cli.rs). A console
 // program beside the window's exe, so every shell waits for it and reads its stdout; it never makes
-// a window, and it only looks (End process and Restart Explorer stay in the window).
+// a window, and it ends a process or restarts Explorer only when asked (end, restart-explorer).
 
 fn main() {
     // DLL hardening, first of all, as in the window's exe: every DLL loaded from

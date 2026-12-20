@@ -1828,7 +1828,7 @@ fn end_process(pid: u32, started: i64, svc: &Services) -> Outcome<J> {
     }
 }
 
-/// `restart-explorer --pid <p> --started <t>`: the window's Restart Explorer (`Os::restart_explorer`:
+/// `restart-explorer <pid> --started <t>`: the window's Restart Explorer (`Os::restart_explorer`:
 /// ends that Explorer, waits for Windows to start the shell again, starts Windows' own explorer.exe
 /// when it does not). Only Windows' own explorer.exe from the Windows folder: the window offers the
 /// button for an Explorer holding a file; a program that only takes the name is `end`'s.

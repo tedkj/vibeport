@@ -46,7 +46,7 @@ const TAB_NAMES: [&str; 3] = ["ports", "reserved", "locks"];
 pub const RESERVED_EVERY_MS: u64 = 60_000;
 /// Entering the Reserved tab or a new port question reads them again when older than this.
 pub const RESERVED_FRESH_MS: u64 = 10_000;
-/// UDP's state for "usable?" while the endpoint tables are unread (UDP is never bound, RFb-1).
+/// UDP's state for "usable?" while the endpoint tables are unread (UDP is never bound, so no bind can say it is free).
 const UDP_UNREAD: &str = "the tables could not be read";
 const UDP_NOT_YET: &str = "the tables are not read yet";
 
@@ -1833,7 +1833,7 @@ impl App {
             let st = self.st.borrow();
             let bound = st.bound.as_ref().filter(|b| b.port == port).and_then(|b| b.result.clone());
             // UDP is never bound: only the UDP table can say no UDP socket has the port. While no
-            // table was read, or the last read failed, UDP is unknown, never free (RFb-1).
+            // table was read, or the last read failed, UDP is unknown, never free.
             let udp_unread = if st.table_error.is_some() {
                 Some(UDP_UNREAD)
             } else if !st.have_tables {
