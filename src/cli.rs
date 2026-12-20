@@ -249,6 +249,7 @@ const LOCKS: Cmd = Cmd {
     examples: &["locks D:\\Build", "locks \"D:\\Office\\Monthly report.docx\""],
     result: "summary (names cut to 40 characters), target, is_dir, files (registered; null when the check did not come back), truncated (the folder has more than 2000 files), unreadable_dirs, too_long (paths too long for the Restart Manager, not checked), read_only, holders [ { pid, started, process, app (the Restart Manager's name for it: an app's or a service's), service (a service's short name, else null), kind (of kind_values), files [ paths ], files_total, lossy (true when a path was not valid Unicode), among (it holds one or more of this many files not told apart; null when the check never came back) } ], holders_total, more, reasons (when nothing holds it: why a delete may fail anyway, of reasons_values), lossy (true when the target was not valid Unicode). The target is refused when it is a link (state link) or cannot be opened to see what is there (state unreadable), before anything follows it.",
     notes: &[
+        "A folder none of whose files could be checked (all too deep for the Restart Manager, or in folders that could not be read) answers error partial (state too_long or unreadable), with no reasons.",
         "It takes at most 60 seconds: then it answers error partial (state deadline) with what it found. The Restart Manager's own call cannot be cut short, so a check stuck in one is given up after two seconds more.",
         "Programs running as administrator are out of sight of a standard account (reason elevated_holder_hidden); run elevated, they are seen.",
         "A share path is taken only on a server with a drive letter mapped to it; a mapped network drive is read on that server.",
@@ -1942,6 +1943,9 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
         }
     };
     let stuck = files.is_none();
+    // A folder none of whose files could be checked (all too deep for the Restart Manager, or in
+    // folders that could not be read) is never said as "nothing holds it", as the window says it.
+    let none_checked = is_dir && files == Some(0) && rep.held.is_empty() && (rep.too_long > 0 || rep.unreadable_dirs > 0);
     let mut holders: Vec<&crate::locks::Held> = rep.held.iter().collect();
     holders.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then(a.holder.pid.cmp(&b.holder.pid)).then(a.holder.start.cmp(&b.holder.start)));
     let name_of = |h: &Holder| proc_of(h.pid, h.start, &procs).map(|p| p.name.clone()).filter(|n| !n.is_empty());
@@ -1970,7 +1974,7 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
             row
         })
         .collect();
-    let reasons: Vec<J> = if holders.is_empty() && !cut {
+    let reasons: Vec<J> = if holders.is_empty() && !cut && !none_checked {
         let mut v = Vec::new();
         if rep.read_only {
             v.push("read_only");
@@ -1991,6 +1995,7 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
     let mut s = match (holders.len(), is_dir) {
         (0, _) if stuck => "The check did not answer within its 60 seconds, so it cannot say who holds it.".to_string(),
         (n, _) if stuck => format!("{} {} found holding files there before the check stopped answering: {}.", count(n as u64, "program", "programs"), if n == 1 { "was" } else { "were" }, names.join(", ")),
+        (0, true) if none_checked => "None of the files in that folder could be checked.".to_string(),
         (0, true) => format!("No program holds any of the {} checked in that folder.", count(files.unwrap_or(0) as u64, "file", "files")),
         (0, false) => "No program holds that file open.".to_string(),
         (n, true) => format!("{} hold{} {} of the {} checked: {}.", count(n as u64, "program", "programs"), if n == 1 { "s" } else { "" }, held_files, count(files.unwrap_or(0) as u64, "file", "files"), names.join(", ")),
@@ -1999,6 +2004,12 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
     if holders.len() > 3 {
         s.pop();
         s.push_str(&format!(" and {} more.", holders.len() - 3));
+    }
+    if rep.too_long > 0 {
+        s.push_str(&format!(" {} too deep for the Restart Manager {} not checked.", count(rep.too_long as u64, "file", "files"), if rep.too_long == 1 { "was" } else { "were" }));
+    }
+    if none_checked && rep.unreadable_dirs > 0 {
+        s.push_str(&format!(" {} in it could not be read.", count(rep.unreadable_dirs as u64, "folder", "folders")));
     }
     if stuck && !holders.is_empty() {
         s.push_str(" It did not answer within its 60 seconds.");
@@ -2027,7 +2038,13 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
     if target_lossy {
         result.set("lossy", true);
     }
-    let error = cut.then(|| Failure::new("partial", "The check ran past its 60 seconds, so only what it found by then is given.").with_state("deadline").with_path(&shown));
+    let error = if cut {
+        Some(Failure::new("partial", "The check ran past its 60 seconds, so only what it found by then is given.").with_state("deadline").with_path(&shown))
+    } else if none_checked {
+        Some(Failure::new("partial", "None of the files in that folder could be checked.").with_state(if rep.too_long > 0 { "too_long" } else { "unreadable" }).with_path(&shown))
+    } else {
+        None
+    };
     Ok(Outcome { result: Some(result), error })
 }
 
