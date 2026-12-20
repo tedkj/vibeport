@@ -388,7 +388,9 @@ impl App {
         let data = app.svc.mode.dir().map(|d| d.join(crate::portable::DATA).display().to_string()).unwrap_or_default();
         ui.set_portable_tip(s(match &app.svc.mode {
             Mode::Portable { .. } => format!("Settings are kept in {data}. {PORTABLE_TRACE}"),
-            Mode::ReadOnly { .. } => format!("{data} cannot be written: settings are kept until VibePort closes. {PORTABLE_TRACE}"),
+            // Not "cannot be written": a copy whose VibePort-data, or config or local in it, is a
+            // link is read-only too, though it can be written.
+            Mode::ReadOnly { .. } => format!("{data} cannot be used: settings are kept until VibePort closes. {PORTABLE_TRACE}"),
             Mode::Installed => String::new(),
         }));
         ui.set_status_right(s(if elevated { "administrator" } else { "standard user" }));

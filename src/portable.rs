@@ -216,10 +216,11 @@ pub fn portable_dir(exe: &Path) -> Option<PathBuf> {
 }
 
 /// The mode for an exe at `exe` (its final path). The window's only: it writes a probe file.
-/// A link at `VibePort-data` makes the copy read-only: nothing is written through it.
+/// A link at `VibePort-data`, or at `config` or `local` in it, makes the copy read-only: nothing
+/// is written through it (and no probe file is made beside the exe either).
 pub fn detect(exe: &Path) -> Mode {
     let Some(dir) = portable_dir(exe) else { return Mode::Installed };
-    if writable(&dir) && !data_root_is_link(&dir) { Mode::Portable { dir } } else { Mode::ReadOnly { dir } }
+    if !data_root_is_link(&dir) && writable(&dir) { Mode::Portable { dir } } else { Mode::ReadOnly { dir } }
 }
 
 /// The app's folders of a portable copy.
@@ -240,13 +241,21 @@ pub fn make_data_root(dir: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Whether `<dir>\VibePort-data` is a link (a junction or a symbolic link). The shared folder
-/// checks take no link from the data folder down, but this one sits above it, where they go
-/// through a junction to a local disk (a profile moved by one works): so the window and the
-/// command line refuse such a link themselves, or anyone holding the stick could send their
-/// writes into another folder.
+/// Whether `<dir>\VibePort-data`, or `config` or `local` right under it, is a link (a junction or
+/// a symbolic link). The shared folder checks take no link from the data folders down, but the
+/// top one sits above them, where they go through a junction to a local disk (a profile moved by
+/// one works), and the window's settings file is written by a plain path under `config`: so the
+/// window and the command line refuse such a link themselves, or anyone holding the stick could
+/// send their writes into another folder. Asked at start only, and only of a portable copy.
 pub fn data_root_is_link(dir: &Path) -> bool {
+    data_link(dir).is_some()
+}
+
+/// The link `data_root_is_link` found: `<dir>\VibePort-data` itself, or `config` or `local` right
+/// under it. None when all three are folders or missing.
+pub fn data_link(dir: &Path) -> Option<PathBuf> {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    std::fs::symlink_metadata(dir.join(DATA)).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    let data = dir.join(DATA);
+    [data.clone(), data.join("config"), data.join("local")].into_iter().find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0))
 }

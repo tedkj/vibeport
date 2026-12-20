@@ -615,8 +615,9 @@ fn dev(stage: &str) -> bool {
 pub fn run(args: Vec<OsString>, services: impl FnOnce() -> Services) -> i32 {
     let services = || {
         let s = services();
-        // The hooks write into the runs folder: only one on this PC is handed to them.
-        if guard::on_this_pc(&s.paths.local_data) {
+        // The hooks write into the runs folder: only one on this PC is handed to them, and never
+        // a portable copy's behind a link.
+        if guard::on_this_pc(&s.paths.local_data) && unlinked(&s).is_ok() {
             let _ = RUNS_DIR.set(s.runs());
         }
         s
@@ -827,6 +828,12 @@ fn body(l: Command, call: &Call, svc: &Services) -> Outcome<J> {
     if needs_own(&l) && !guard::split_on_pc(&mine(svc)).1.is_empty() {
         return Outcome::fail(profile_off_pc());
     }
+    // The same commands read or write a portable copy's data folders: refused when one is a link.
+    if needs_own(&l)
+        && let Err(f) = unlinked(svc)
+    {
+        return Outcome::fail(f);
+    }
     let r = match l {
         // core answers help and version itself.
         Command::Core => return Outcome { result: None, error: None },
@@ -897,6 +904,22 @@ fn off_pc(svc: &Services) -> Vec<PathBuf> {
 /// status, stop, runs). The looks (ports, port, reserved, process, locks, watch) never do.
 fn needs_own(l: &Command) -> bool {
     matches!(l, Command::Start(..) | Command::Detached { .. } | Command::Status(_) | Command::Stop(_) | Command::Runs(_))
+}
+
+/// A portable copy whose `VibePort-data`, or its `config` or `local` folder, is a link is refused
+/// (`portable::data_link`), the folder that is the link named as it sits beside the exe: asked
+/// before every command that reads or writes the copy's folders (`needs_own`), and again right
+/// before `start`'s first write. An installed copy is never asked: its folders are the
+/// profile's, wherever that leads.
+fn unlinked(svc: &Services) -> Result<(), Failure> {
+    let Some(dir) = svc.portable.as_deref() else { return Ok(()) };
+    match crate::portable::data_link(dir) {
+        Some(link) => {
+            let named = link.strip_prefix(dir).unwrap_or(&link).display().to_string();
+            Err(Failure::refused(format!("{named} beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done."), "link").with_path(&link))
+        }
+        None => Ok(()),
+    }
 }
 
 // ---------- a profile kept off this PC (the known folders fetched unverified) ----------
@@ -2531,10 +2554,8 @@ fn start_watch(a: &WatchArgs, copy: Vec<OsString>, call: &Call, svc: &Services) 
     // would go through it.
     if let Some(d) = &svc.portable {
         let _ = crate::portable::make_data_root(d);
-        if crate::portable::data_root_is_link(d) {
-            return Err(Failure::refused("VibePort-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(&d.join(crate::portable::DATA)));
-        }
     }
+    unlinked(svc)?;
     let host = RunHost { svc };
     let now = (svc.now_ms)();
     let (from, to) = (svc.iso(now).unwrap_or_default(), svc.iso(now + a.for_ms as i64).unwrap_or_default());
