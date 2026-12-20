@@ -67,19 +67,10 @@ impl Os for RealOs {
     fn restart_explorer(&self, pid: u32, start: u64) -> Result<(), String> {
         let list = crate::procs::list()?;
         let session = list.iter().find(|p| p.pid == pid && p.start == start).map(|p| p.session).ok_or("Explorer has already ended.")?;
+        // Whether it is the shell (the desktop and taskbar), not a folder window's own process.
+        let was_shell = shell_pid() == Some(pid);
         crate::procs::end(pid, start)?;
-        // Windows starts the shell again by itself (winlogon's AutoRestartShell); starting a
-        // second one then would only open a folder window. Wait for it, start it if it stays away.
-        let explorer_runs = || -> Result<bool, String> { Ok(crate::procs::list()?.iter().any(|p| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe"))) };
-        for _ in 0..40 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if crate::procs::list()?.iter().any(|p| p.session == session && p.start > start && p.name.eq_ignore_ascii_case("explorer.exe")) {
-                return Ok(());
-            }
-        }
-        // The one ended may have been a folder-window Explorer (its own process) while the shell
-        // runs on: a new one now would only open a window.
-        if explorer_runs()? {
+        if explorer_back(pid, start, session, was_shell, &crate::procs::list, &shell_pid, &|| std::thread::sleep(std::time::Duration::from_millis(100)))? {
             return Ok(());
         }
         // By its full path, started in System32 (family fix 2026-10-23).
@@ -117,6 +108,42 @@ impl Os for RealOs {
     fn test_bind(&self, port: u16) -> crate::reserved::Bind {
         crate::reserved::test_bind(port)
     }
+}
+
+/// The process that owns this desktop's shell window (the desktop and taskbar), if there is one.
+fn shell_pid() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+    // SAFETY: GetShellWindow takes nothing and may return null, checked before use;
+    // GetWindowThreadProcessId writes one u32 into a local that outlives the call.
+    unsafe {
+        let w = GetShellWindow();
+        if w.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        (pid != 0).then_some(pid)
+    }
+}
+
+/// After Explorer `pid` (started at `start`, in `session`) was ended: is an Explorer back, so
+/// none needs starting? Windows starts the shell again by itself (winlogon's AutoRestartShell);
+/// starting a second one then would only open a folder window. So it waits up to 4 s (40 waits)
+/// for a newer explorer.exe. Then an ended folder-window Explorer needs none while any Explorer
+/// runs (the shell runs on), but an ended shell needs the shell window back: another Explorer
+/// left running may be only a folder window's own process, with no desktop or taskbar.
+fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, list: &dyn Fn() -> Result<Vec<Proc>, String>, shell: &dyn Fn() -> Option<u32>, wait: &dyn Fn()) -> Result<bool, String> {
+    let explorer = |p: &Proc| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe");
+    for _ in 0..40 {
+        wait();
+        if list()?.iter().any(|p| explorer(p) && p.start > start) {
+            return Ok(true);
+        }
+    }
+    if was_shell {
+        return Ok(shell().is_some_and(|p| p != pid));
+    }
+    Ok(list()?.iter().any(explorer))
 }
 
 /// The process list, read in full only when the tables say it may have changed: reading it
