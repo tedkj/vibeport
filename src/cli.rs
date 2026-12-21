@@ -235,9 +235,9 @@ const RESTART_EXPLORER: Cmd = Cmd {
     args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "Explorer's process ID, as locks, ports or process gave it." }],
     options: &[STARTED_NEEDED],
     examples: &["restart-explorer 5520 --started 2026-11-24T08:01:02.345+01:00"],
-    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed; critical or unknown_critical: Windows marks it critical or does not say whether it is), changed (the PID belongs to another process by now), not_found, or io (Explorer ended but no new one came back; Windows' words in detail).",
+    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed; critical or unknown_critical: Windows marks it critical or does not say whether it is), changed (the PID belongs to another process by now), not_found, or io (Explorer ended and did not come back, or came back without the desktop and taskbar; Windows' words in detail when starting it failed).",
     notes: &[
-        "It ends that Explorer and waits up to 4 seconds for Windows to start the shell again; if it does not, it starts Windows' own explorer.exe from the Windows folder. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
+        "It ends that Explorer and waits for Windows to start it again: up to 10 seconds for the desktop and taskbar when it was the one showing them, up to 4 seconds otherwise. If it does not come, it starts Windows' own explorer.exe from the Windows folder, and it says Explorer runs again only once the desktop and taskbar are back. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
     ],
     ..Cmd::EMPTY
 };
@@ -1863,6 +1863,7 @@ fn explorer_restart(pid: u32, started: i64, svc: &Services) -> Outcome<J> {
             let words = words.split(". Start it from Task Manager").next().unwrap_or_default();
             Outcome { result: Some(doc(false)), error: Some(Failure::new("io", "Explorer was ended, but no Explorer came back and starting it again failed.").with_detail(crate::procs::clean(words))) }
         }
+        Err(e) if e.starts_with("Explorer was started again, but the desktop and taskbar have not come back") => Outcome { result: Some(doc(false)), error: Some(Failure::new("io", "Explorer was ended and started again, but the desktop and taskbar did not come back.")) },
         Err(e) if e.starts_with("Explorer has already ended") => Outcome::fail(Failure::new("changed", "That Explorer ended before it could be restarted.").with_state("gone").with_value(OsStr::new(&value))),
         Err(e) => Outcome { result: Some(doc(false)), error: Some(end_failure(&e, svc.is_elevated()).with_value(OsStr::new(&value))) },
     }

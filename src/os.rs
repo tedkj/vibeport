@@ -70,13 +70,9 @@ impl Os for RealOs {
         // Whether it is the shell (the desktop and taskbar), not a folder window's own process.
         let was_shell = shell_pid() == Some(pid);
         crate::procs::end(pid, start)?;
-        if explorer_back(pid, start, session, was_shell, &crate::procs::list, &shell_pid, &|| std::thread::sleep(std::time::Duration::from_millis(100)))? {
-            return Ok(());
-        }
         // By its full path, started in System32 (family fix 2026-10-23).
-        crate::host::explorer_command()
-            .and_then(|mut c| c.spawn().map(|_| ()).map_err(|e| e.to_string()))
-            .map_err(|e| format!("Explorer ended but could not be started again: {e}. Start it from Task Manager (Run new task: explorer)."))
+        let launch = || crate::host::explorer_command().and_then(|mut c| c.spawn().map(|_| ()).map_err(|e| e.to_string()));
+        explorer_back(pid, start, session, was_shell, &crate::procs::list, &shell_pid, &|| std::thread::sleep(std::time::Duration::from_millis(100)), &launch)
     }
 
     fn reverse(&self, ip: IpAddr) -> crate::names::Lookup {
@@ -126,24 +122,53 @@ fn shell_pid() -> Option<u32> {
     }
 }
 
-/// After Explorer `pid` (started at `start`, in `session`) was ended: is an Explorer back, so
-/// none needs starting? Windows starts the shell again by itself (winlogon's AutoRestartShell);
-/// starting a second one then would only open a folder window. So it waits up to 4 s (40 waits)
-/// for a newer explorer.exe. Then an ended folder-window Explorer needs none while any Explorer
-/// runs (the shell runs on), but an ended shell needs the shell window back: another Explorer
-/// left running may be only a folder window's own process, with no desktop or taskbar.
-fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, list: &dyn Fn() -> Result<Vec<Proc>, String>, shell: &dyn Fn() -> Option<u32>, wait: &dyn Fn()) -> Result<bool, String> {
+/// After Explorer `pid` (started at `start`, in `session`) was ended: see an Explorer back,
+/// starting one (`launch`) only when none came. Windows starts the shell again by itself
+/// (winlogon's AutoRestartShell); starting a second one then would only open a folder window.
+/// An ended shell is back only when the shell window (the desktop and taskbar) is, owned by
+/// another process: an Explorer started after the old shell may be only a folder window's own
+/// process. It waits up to 10 s (100 waits) for that, starts Explorer if it did not come, and
+/// then is done only when the shell window came within another 10 s. An ended folder-window
+/// Explorer waits up to 4 s for a newer explorer.exe, then needs none while any Explorer runs
+/// (the shell runs on).
+#[allow(clippy::too_many_arguments)]
+fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, list: &dyn Fn() -> Result<Vec<Proc>, String>, shell: &dyn Fn() -> Option<u32>, wait: &dyn Fn(), launch: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     let explorer = |p: &Proc| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe");
-    for _ in 0..40 {
+    // The shell window's owner is not the ended process: another PID, or that PID taken by a
+    // process started after it.
+    let shell_back = || -> Result<bool, String> {
+        Ok(match shell() {
+            Some(owner) if owner != pid => true,
+            Some(owner) => list()?.iter().any(|p| p.pid == owner && p.start > start),
+            None => false,
+        })
+    };
+    let back = || -> Result<bool, String> {
+        if was_shell {
+            return shell_back();
+        }
+        Ok(list()?.iter().any(|p| explorer(p) && p.start > start))
+    };
+    for _ in 0..if was_shell { 100 } else { 40 } {
         wait();
-        if list()?.iter().any(|p| explorer(p) && p.start > start) {
-            return Ok(true);
+        if back()? {
+            return Ok(());
         }
     }
-    if was_shell {
-        return Ok(shell().is_some_and(|p| p != pid));
+    if !was_shell && list()?.iter().any(explorer) {
+        return Ok(());
     }
-    Ok(list()?.iter().any(explorer))
+    launch().map_err(|e| format!("Explorer ended but could not be started again: {e}. Start it from Task Manager (Run new task: explorer)."))?;
+    if !was_shell {
+        return Ok(());
+    }
+    for _ in 0..100 {
+        wait();
+        if shell_back()? {
+            return Ok(());
+        }
+    }
+    Err("Explorer was started again, but the desktop and taskbar have not come back. If they stay away, start it from Task Manager (Run new task: explorer).".into())
 }
 
 /// The process list, read in full only when the tables say it may have changed: reading it

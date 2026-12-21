@@ -27,6 +27,8 @@ pub struct FakeState {
     pub held: HashMap<PathBuf, Vec<Holder>>,
     pub table_error: Option<String>,
     pub end_error: Option<String>,
+    /// What Restart Explorer answers instead of Ok.
+    pub restart_error: Option<String>,
     pub ended: Vec<(u32, u64)>,
     pub restarted: Vec<(u32, u64)>,
     pub facts_asked: Vec<u32>,
@@ -276,6 +278,9 @@ impl Os for FakeOs {
 
     fn restart_explorer(&self, pid: u32, start: u64) -> Result<(), String> {
         let mut s = self.st.lock().unwrap();
+        if let Some(e) = s.restart_error.clone() {
+            return Err(e);
+        }
         s.restarted.push((pid, start));
         for hs in s.held.values_mut() {
             hs.retain(|h| h.pid != pid);
