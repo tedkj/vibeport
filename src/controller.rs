@@ -1397,9 +1397,11 @@ impl App {
                 self.toast("Explorer restarted.", ToastKind::Ok);
                 self.recheck();
             }
-            // Windows is still bringing the desktop and taskbar back: under way, not failed.
+            // A new Explorer is still bringing the desktop and taskbar back: under way, not
+            // failed. Up as long as an error: its last words are the way back, read without a
+            // taskbar.
             Done::Explorer { result: Err(e) } if e == crate::os::EXPLORER_STARTING => {
-                self.toast(&e, ToastKind::Info);
+                self.toast_for(&e, ToastKind::Info, 10_000);
                 self.recheck();
             }
             Done::Explorer { result: Err(e) } => {
@@ -1544,6 +1546,11 @@ impl App {
     // ---------- toasts ----------
 
     fn toast(&self, text: &str, kind: ToastKind) {
+        self.toast_for(text, kind, if kind == ToastKind::Error { 10_000 } else { 5_000 });
+    }
+
+    /// A toast that stays up for `ms`.
+    fn toast_for(&self, text: &str, kind: ToastKind, ms: u64) {
         let id = {
             let mut st = self.st.borrow_mut();
             st.toast_seq += 1;
@@ -1559,7 +1566,7 @@ impl App {
             id
         };
         self.push_toasts();
-        self.arm_toast(id, if kind == ToastKind::Error { 10_000 } else { 5_000 });
+        self.arm_toast(id, ms);
     }
 
     /// A toast's timer. Behind a dialog a toast stays in sight (inert) but cannot be acted on, so
