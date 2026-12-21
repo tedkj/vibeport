@@ -134,8 +134,9 @@ fn shell_pid() -> Option<u32> {
 /// is slow (a loaded PC): it waits up to `SHELL_STARTING_WAITS` more for the shell window and
 /// starts nothing, as a second one would only open a folder window; if the window is still not
 /// up, `EXPLORER_STARTING` says so. Otherwise it starts Explorer, and is done only when the shell
-/// window came within another 10 s. An ended folder-window Explorer waits up to 4 s for a newer
-/// explorer.exe, then needs none while any Explorer runs (the shell runs on).
+/// window came within another 10 s; if not, while that Explorer runs, it waits the same longer
+/// bound and answers `EXPLORER_STARTING` as well. An ended folder-window Explorer waits up to
+/// 4 s for a newer explorer.exe, then needs none while any Explorer runs (the shell runs on).
 #[allow(clippy::too_many_arguments)]
 fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, earlier: &[(u32, u64)], list: &dyn Fn() -> Result<Vec<Proc>, String>, shell: &dyn Fn() -> Option<u32>, wait: &dyn Fn(), launch: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     let explorer = |p: &Proc| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe");
@@ -156,6 +157,16 @@ fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, earlier: &
         }
         Ok(list()?.iter().any(|p| explorer(p) && p.start > start))
     };
+    // A new Explorer runs but the shell window is slow: wait longer, starting nothing.
+    let starting = || -> Result<(), String> {
+        for _ in 0..SHELL_STARTING_WAITS {
+            wait();
+            if shell_back()? {
+                return Ok(());
+            }
+        }
+        Err(if started_since()? { EXPLORER_STARTING } else { SHELL_NOT_BACK }.into())
+    };
     for _ in 0..if was_shell { 100 } else { 40 } {
         wait();
         if back()? {
@@ -163,13 +174,7 @@ fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, earlier: &
         }
     }
     if was_shell && started_since()? {
-        for _ in 0..SHELL_STARTING_WAITS {
-            wait();
-            if shell_back()? {
-                return Ok(());
-            }
-        }
-        return Err(if started_since()? { EXPLORER_STARTING } else { SHELL_NOT_BACK }.into());
+        return starting();
     }
     if !was_shell && list()?.iter().any(explorer) {
         return Ok(());
@@ -184,18 +189,22 @@ fn explorer_back(pid: u32, start: u64, session: u32, was_shell: bool, earlier: &
             return Ok(());
         }
     }
+    // The Explorer it started still runs, only slow on a loaded PC: the same longer wait.
+    if started_since()? {
+        return starting();
+    }
     Err(SHELL_NOT_BACK.into())
 }
 
-/// How long an ended shell waits for its desktop window once Windows has started a new Explorer,
-/// after the first 10 s: 20 s more (200 waits of 100 ms), 30 s in all.
+/// How long an ended shell waits for its desktop window once a new Explorer runs, after the
+/// first 10 s (or the 10 s after starting one): 20 s more (200 waits of 100 ms), 30 s in all.
 const SHELL_STARTING_WAITS: u32 = 200;
 
 const SHELL_NOT_BACK: &str = "Explorer was started again, but the desktop and taskbar have not come back. If they stay away, start it from Task Manager (Run new task: explorer).";
 
-/// Restart Explorer's answer when Windows started Explorer again but its desktop and taskbar
-/// were not up within 30 s: not done yet, and not failed.
-pub const EXPLORER_STARTING: &str = "Explorer is still starting: Windows started it again, but the desktop and taskbar are not back yet. If they stay away, start it from Task Manager (Run new task: explorer).";
+/// Restart Explorer's answer when a new Explorer runs but its desktop and taskbar were not up
+/// within 30 s: not done yet, and not failed.
+pub const EXPLORER_STARTING: &str = "Explorer is still starting. If the taskbar does not come back, start explorer from Task Manager.";
 
 /// The process list, read in full only when the tables say it may have changed: reading it
 /// costs ~5 ms (Windows fills in every thread of every process), the tables ~0.5 ms. Read in

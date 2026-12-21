@@ -235,9 +235,9 @@ const RESTART_EXPLORER: Cmd = Cmd {
     args: &[Arg { name: "pid", ty: Type::Number { min: 0, max: u32::MAX as u64 }, required: true, many: false, meaning: "Explorer's process ID, as locks, ports or process gave it." }],
     options: &[STARTED_NEEDED],
     examples: &["restart-explorer 5520 --started 2026-11-24T08:01:02.345+01:00"],
-    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed; critical or unknown_critical: Windows marks it critical or does not say whether it is), changed (the PID belongs to another process by now), not_found, io (Explorer ended and did not come back, or came back without the desktop and taskbar; Windows' words in detail when starting it failed), or partial (state starting: Windows started Explorer again, but the desktop and taskbar were not back within 30 seconds).",
+    result: "summary, pid, started (the Explorer that was ended), restarted (true: an Explorer runs again in that session). When it was not done: error with code refused (state not_explorer: that process is not Windows' own explorer.exe from the Windows folder; needs_admin, not_allowed; critical or unknown_critical: Windows marks it critical or does not say whether it is), changed (the PID belongs to another process by now), not_found, io (Explorer ended and did not come back, or came back without the desktop and taskbar; Windows' words in detail when starting it failed), or partial (state starting: Explorer was started again and runs, but the desktop and taskbar were not back within 30 seconds).",
     notes: &[
-        "It ends that Explorer and waits for Windows to start it again: up to 10 seconds for the desktop and taskbar when it was the one showing them (up to 30 seconds, starting nothing, once Windows has started a new Explorer), up to 4 seconds otherwise. If it does not come, it starts Windows' own explorer.exe from the Windows folder, and it says Explorer runs again only once the desktop and taskbar are back. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
+        "It ends that Explorer and waits for Windows to start it again: up to 10 seconds for the desktop and taskbar when it was the one showing them (up to 30 seconds, starting nothing, once Windows has started a new Explorer), up to 4 seconds otherwise. If it does not come, it starts Windows' own explorer.exe from the Windows folder and waits for it the same way, and it says Explorer runs again only once the desktop and taskbar are back. A copy running in Explorer stops. Only Windows' own explorer.exe is restarted; another program by that name can be ended with end.",
     ],
     ..Cmd::EMPTY
 };
@@ -1856,10 +1856,10 @@ fn explorer_restart(pid: u32, started: i64, svc: &Services) -> Outcome<J> {
     let doc = |done: bool| doc_saying(if done { format!("Explorer (PID {pid}) was ended and an Explorer runs again.") } else { format!("Explorer (PID {pid}) was not restarted.") }, done);
     match svc.os.restart_explorer(pid, p.start) {
         Ok(()) => Outcome::ok(doc(true)),
-        // Windows started it again but is slow to put the desktop and taskbar up: under way.
+        // A new Explorer runs but is slow to put the desktop and taskbar up: under way.
         Err(e) if e == crate::os::EXPLORER_STARTING => Outcome {
             result: Some(doc_saying(format!("Explorer (PID {pid}) was ended and is still starting."), false)),
-            error: Some(Failure::new("partial", "Explorer was ended and Windows started it again, but the desktop and taskbar were not back within 30 seconds.").with_state("starting")),
+            error: Some(Failure::new("partial", "Explorer was ended and started again, but the desktop and taskbar were not back within 30 seconds.").with_state("starting")),
         },
         // Only Windows' words go in detail, not the window's advice after them.
         Err(e) if e.starts_with("Explorer ended but could not be started again") => {
