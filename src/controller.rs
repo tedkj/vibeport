@@ -1397,6 +1397,11 @@ impl App {
                 self.toast("Explorer restarted.", ToastKind::Ok);
                 self.recheck();
             }
+            // Windows is still bringing the desktop and taskbar back: under way, not failed.
+            Done::Explorer { result: Err(e) } if e == crate::os::EXPLORER_STARTING => {
+                self.toast(&e, ToastKind::Info);
+                self.recheck();
+            }
             Done::Explorer { result: Err(e) } => {
                 self.toast(&format!("Could not restart Explorer: {e}"), ToastKind::Error);
                 self.recheck();
