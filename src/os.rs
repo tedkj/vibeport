@@ -73,7 +73,7 @@ impl Os for RealOs {
         let was_shell = shell_pid() == Some(pid);
         crate::procs::end(pid, start)?;
         // By its full path, started in System32 (family fix 2026-10-23).
-        let launch = || crate::host::explorer_command().and_then(|mut c| c.spawn().map(|_| ()).map_err(|e| e.to_string()));
+        let launch = || crate::host::explorer_command().and_then(|mut c| spawn_apart(&mut c).map(|_| ()).map_err(|e| e.to_string()));
         explorer_back(pid, start, session, was_shell, &earlier, &crate::procs::list, &shell_pid, &|| std::thread::sleep(std::time::Duration::from_millis(100)), &launch)
     }
 
@@ -106,6 +106,22 @@ impl Os for RealOs {
     fn test_bind(&self, port: u16) -> crate::reserved::Bind {
         crate::reserved::test_bind(port)
     }
+}
+
+/// Starts `c` with nothing of this program's own input and output: the Explorer it starts runs on
+/// long after VibePort-cli has ended, and one that holds the pipe a script reads the answer from
+/// keeps that script waiting for as long. Null for its own three is not enough: Windows hands
+/// every inheritable handle on to it, and the three this program was given are such handles.
+fn spawn_apart(c: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Stdio;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    for h in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+        // SAFETY: this process's own standard handle, only a flag of it changed; with none (null)
+        // the call fails and nothing is changed.
+        unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) };
+    }
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
 }
 
 /// The process that owns this desktop's shell window (the desktop and taskbar), if there is one.
