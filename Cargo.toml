@@ -1,6 +1,6 @@
 [package]
 name = "vibeport"
-version = "0.2.5"
+version = "0.3.0"
 description = "VibePort: Which program is using a port, which ports Windows keeps for itself, and which programs hold a file open."
 authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"
