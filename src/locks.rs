@@ -116,6 +116,9 @@ pub struct Report {
     pub held: Vec<Held>,
     /// The file has the read-only attribute.
     pub read_only: bool,
+    /// It is on a share or a mapped network drive: the Restart Manager knows only this PC's
+    /// programs, so one on another PC that has it open is never among `held`.
+    pub on_network: bool,
 }
 
 /// What the user typed or pasted, as a path (see `clean_os`).
@@ -421,6 +424,23 @@ fn fit(files: Vec<PathBuf>, short: &dyn Fn(&Path) -> Option<PathBuf>) -> (Vec<Pa
     (kept, asked, too_long)
 }
 
+/// `path` is a share's, or on a drive letter Windows calls a network drive (`drive_type`).
+fn on_network(path: &Path, drive_type: &dyn Fn(u8) -> u32) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = path.components().next() else { return false };
+    match p.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => drive_type(d) == 4, // DRIVE_REMOTE
+        _ => false,
+    }
+}
+
+fn drive_type(letter: u8) -> u32 {
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: a NUL-terminated drive root.
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) }
+}
+
 /// Check `path` (a file, or a folder's files) with `query` as the Restart Manager and `short`
 /// for the short names of paths too long for it.
 pub fn check_with(path: &Path, query: &mut Query, short: &dyn Fn(&Path) -> Option<PathBuf>, stop: &dyn Fn() -> bool) -> Result<Report, String> {
@@ -435,7 +455,7 @@ pub fn check_with(path: &Path, query: &mut Query, short: &dyn Fn(&Path) -> Optio
         // A folder this account may not list is an error, not an empty folder.
         std::fs::read_dir(verbatim(path)).map_err(cannot)?;
     }
-    let mut rep = Report { target: path.to_path_buf(), is_dir: meta.is_dir(), ..Report::default() };
+    let mut rep = Report { target: path.to_path_buf(), is_dir: meta.is_dir(), on_network: on_network(path, &drive_type), ..Report::default() };
     let files = if rep.is_dir {
         let (files, truncated, unreadable) = walk(path, FOLDER_LIMIT, stop);
         rep.truncated = truncated;
@@ -480,6 +500,9 @@ pub fn check(path: &Path, stop: &dyn Fn() -> bool) -> Result<Report, String> {
 /// The likely reasons a delete still fails when nothing holds it.
 pub fn reasons(rep: &Report, elevated: bool) -> Vec<String> {
     let mut v = Vec::new();
+    if rep.on_network {
+        v.push("It is on the network: a program on another PC may have it open, and VibePort sees only the programs on this PC.".to_string());
+    }
     if rep.read_only {
         v.push("It is read-only: untick Read-only in its Properties first.".to_string());
     }

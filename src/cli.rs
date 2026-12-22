@@ -115,7 +115,7 @@ macro_rules! obj {
 const STATE_VALUES: &[&str] = &["closed", "listen", "syn_sent", "syn_rcvd", "established", "fin_wait1", "fin_wait2", "close_wait", "closing", "last_ack", "time_wait", "delete_tcb", "unknown"];
 const END_VALUES: &[&str] = &["windows_itself", "gone", "core", "critical", "unknown_critical", "not_allowed"];
 const KIND_VALUES: &[&str] = &["app", "service", "explorer", "console", "critical", "process"];
-const REASON_VALUES: &[&str] = &["read_only", "permissions", "elevated_holder_hidden", "current_folder"];
+const REASON_VALUES: &[&str] = &["other_computer", "read_only", "permissions", "elevated_holder_hidden", "current_folder"];
 const STATUS_VALUES: &[&str] = &["in_use", "reserved", "forbidden", "free", "unknown"];
 /// What a TCP bind said (`port --bind`); UDP is never bound.
 const BIND_VALUES: &[&str] = &["not_tried", "free", "in_use", "forbidden", "unknown"];
@@ -252,7 +252,7 @@ const LOCKS: Cmd = Cmd {
         "A folder none of whose files could be checked (all too deep for the Restart Manager, or in folders that could not be read) answers error partial (state too_long or unreadable), with no reasons.",
         "It takes at most 60 seconds: then it answers error partial (state deadline) with what it found. The Restart Manager's own call cannot be cut short, so a check stuck in one is given up after two seconds more.",
         "Programs running as administrator are out of sight of a standard account (reason elevated_holder_hidden); run elevated, they are seen.",
-        "A share path is taken only on a server with a drive letter mapped to it; a mapped network drive is read on that server.",
+        "A share path is taken only on a server with a drive letter mapped to it; a mapped network drive is read on that server. Windows tells only about programs on this PC: one on another PC that has such a file open is never listed (reason other_computer).",
     ],
     values: &[("kind", KIND_VALUES), ("reasons", REASON_VALUES)],
     ..Cmd::EMPTY
@@ -1940,6 +1940,25 @@ fn check_held(target: PathBuf, svc: &Services, deadline_ms: u64) -> CheckOutcome
     }
 }
 
+/// The window's likely reasons a delete still fails (`locks::reasons`), as words.
+fn reason_words(rep: &crate::locks::Report, elevated: bool) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if rep.on_network {
+        v.push("other_computer");
+    }
+    if rep.read_only {
+        v.push("read_only");
+    }
+    v.push("permissions");
+    if !elevated {
+        v.push("elevated_holder_hidden");
+    }
+    if rep.is_dir {
+        v.push("current_folder");
+    }
+    v
+}
+
 fn locks(arg: &OsStr, svc: &Services) -> Outcome<J> {
     match locks_of(arg, svc) {
         Ok(o) => o,
@@ -2011,18 +2030,7 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
         })
         .collect();
     let reasons: Vec<J> = if holders.is_empty() && !cut && !none_checked {
-        let mut v = Vec::new();
-        if rep.read_only {
-            v.push("read_only");
-        }
-        v.push("permissions");
-        if !elevated {
-            v.push("elevated_holder_hidden");
-        }
-        if is_dir {
-            v.push("current_folder");
-        }
-        v.into_iter().map(J::from).collect()
+        reason_words(&rep, elevated).into_iter().map(J::from).collect()
     } else {
         Vec::new()
     };
