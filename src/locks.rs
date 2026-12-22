@@ -104,7 +104,7 @@ pub struct Held {
 pub struct Report {
     pub target: PathBuf,
     pub is_dir: bool,
-    /// Files registered (1 for a file).
+    /// Files registered (1 for a file; 0 when it was stopped before the Restart Manager was asked).
     pub files: usize,
     /// The folder has more files than `FOLDER_LIMIT`: only the first were checked.
     pub truncated: bool,
@@ -470,10 +470,11 @@ pub fn check_with(path: &Path, query: &mut Query, short: &dyn Fn(&Path) -> Optio
         return Err(format!("Too deep for the Restart Manager ({RM_PATH_LIMIT}+ characters, no short name): {}", path.display()));
     }
     rep.too_long = too_long;
-    rep.files = files.len();
+    // Told to stop while it was still listing: nobody was asked about any of them.
     if stop() || files.is_empty() {
         return Ok(rep);
     }
+    rep.files = files.len();
     // Holders are told against the original paths; only the session sees the short ones.
     let mut q = |set: &[PathBuf]| -> Result<Vec<Holder>, String> {
         if asked.is_empty() {

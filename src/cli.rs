@@ -1998,9 +1998,10 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
         }
     };
     let stuck = files.is_none();
-    // A folder none of whose files could be checked (all too deep for the Restart Manager, or in
-    // folders that could not be read) is never said as "nothing holds it", as the window says it.
-    let none_checked = is_dir && files == Some(0) && rep.held.is_empty() && (rep.too_long > 0 || rep.unreadable_dirs > 0);
+    // A folder none of whose files could be checked (all too deep for the Restart Manager, in
+    // folders that could not be read, or the time ran out while it was still listed) is never said
+    // as "nothing holds it", as the window says it.
+    let none_checked = is_dir && files == Some(0) && rep.held.is_empty() && (cut || rep.too_long > 0 || rep.unreadable_dirs > 0);
     let mut holders: Vec<&crate::locks::Held> = rep.held.iter().collect();
     holders.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then(a.holder.pid.cmp(&b.holder.pid)).then(a.holder.start.cmp(&b.holder.start)));
     let name_of = |h: &Holder| proc_of(h.pid, h.start, &procs).map(|p| p.name.clone()).filter(|n| !n.is_empty());
@@ -2048,6 +2049,7 @@ fn locks_of(arg: &OsStr, svc: &Services) -> Result<Outcome<J>, Failure> {
         (n, _) if stuck => format!("{} {} found holding files there before the check stopped answering: {}.", count(n as u64, "program", "programs"), if n == 1 { "was" } else { "were" }, names.join(", ")),
         (0, true) if none_checked => "None of the files in that folder could be checked.".to_string(),
         (0, true) => format!("No program holds any of the {} checked in that folder.", count(files.unwrap_or(0) as u64, "file", "files")),
+        (0, false) if cut && files == Some(0) => "That file could not be checked.".to_string(),
         (0, false) => "No program holds that file open.".to_string(),
         (n, true) => format!("{} hold{} {} of the {} checked: {}.", count(n as u64, "program", "programs"), if n == 1 { "s" } else { "" }, held_files, count(files.unwrap_or(0) as u64, "file", "files"), names.join(", ")),
         (n, false) => format!("{} hold{} that file open: {}.", count(n as u64, "program", "programs"), if n == 1 { "s" } else { "" }, names.join(", ")),
