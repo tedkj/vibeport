@@ -2158,8 +2158,10 @@ impl App {
                         }
                         info.note = s(notes.join(" "));
                         let what = if rep.is_dir { "the folder" } else { "the file" };
+                        // Files may be there: too deep, or in folders that could not be read.
+                        let none_checked = rep.files == 0 && (rep.too_long > 0 || rep.unreadable_dirs > 0);
                         if rep.held.is_empty() {
-                            info.message = s(if rep.is_dir && rep.files == 0 && rep.too_long > 0 {
+                            info.message = s(if rep.is_dir && none_checked {
                                 format!("None of the files in {} could be checked.", info.name)
                             } else if rep.is_dir && rep.files == 0 {
                                 format!("{} has no files, so nothing holds any open.", info.name)
@@ -2169,10 +2171,10 @@ impl App {
                                 format!("Nothing holds {} open.", info.name)
                             });
                             // Why a delete may still fail, once something was checked.
-                            if rep.files > 0 || rep.too_long == 0 {
+                            if !none_checked {
                                 info.reasons = s(crate::locks::reasons(rep, elevated).iter().map(|r| format!("· {r}")).collect::<Vec<_>>().join("\n"));
                             }
-                            status = if rep.files == 0 && rep.too_long > 0 {
+                            status = if none_checked {
                                 format!("Checked {} at {at}: none of its files could be checked", view::shown(&rep.target))
                             } else {
                                 format!("Checked {} at {at}: nothing holds {what} open", view::shown(&rep.target))
