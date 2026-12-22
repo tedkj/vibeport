@@ -23,6 +23,7 @@ pub trait Os: Send + Sync {
     fn check(&self, path: &Path, stop: &dyn Fn() -> bool) -> Result<Report, String>;
     fn end(&self, pid: u32, start: u64) -> Result<(), String>;
     /// End Explorer and see it back (Windows restarts the shell itself; started here if not).
+    /// Only one of this session: `OTHER_SESSION` for another's.
     fn restart_explorer(&self, pid: u32, start: u64) -> Result<(), String>;
     fn reverse(&self, ip: IpAddr) -> crate::names::Lookup;
     /// Now, as a FILETIME.
@@ -66,7 +67,7 @@ impl Os for RealOs {
 
     fn restart_explorer(&self, pid: u32, start: u64) -> Result<(), String> {
         let list = crate::procs::list()?;
-        let session = list.iter().find(|p| p.pid == pid && p.start == start).map(|p| p.session).ok_or("Explorer has already ended.")?;
+        let session = explorer_session(&list, pid, start, std::process::id())?;
         // The Explorers running before the end: one not among them afterwards was started since.
         let earlier: Vec<(u32, u64)> = list.iter().filter(|p| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe")).map(|p| (p.pid, p.start)).collect();
         // Whether it is the shell (the desktop and taskbar), not a folder window's own process.
@@ -138,6 +139,19 @@ fn shell_pid() -> Option<u32> {
         GetWindowThreadProcessId(w, &mut pid);
         (pid != 0).then_some(pid)
     }
+}
+
+/// Restart Explorer's answer for an Explorer of another signed-in user.
+pub const OTHER_SESSION: &str = "It belongs to another signed-in user, so it was left alone.";
+
+/// The session of Explorer `pid` (started at `start`), when it is the session of `own_pid` (this
+/// process) too. In another one nothing here can see its desktop, or start it again there.
+fn explorer_session(list: &[Proc], pid: u32, start: u64, own_pid: u32) -> Result<u32, String> {
+    let session = list.iter().find(|p| p.pid == pid && p.start == start).map(|p| p.session).ok_or("Explorer has already ended.")?;
+    if list.iter().any(|p| p.pid == own_pid && p.session != session) {
+        return Err(OTHER_SESSION.into());
+    }
+    Ok(session)
 }
 
 /// After Explorer `pid` (started at `start`, in `session`) was ended: see an Explorer back,
