@@ -71,7 +71,7 @@ impl Os for RealOs {
         let earlier: Vec<(u32, u64)> = list.iter().filter(|p| p.session == session && p.name.eq_ignore_ascii_case("explorer.exe")).map(|p| (p.pid, p.start)).collect();
         // Whether it is the shell (the desktop and taskbar), not a folder window's own process.
         let was_shell = shell_pid() == Some(pid);
-        crate::procs::end(pid, start)?;
+        crate::procs::end_explorer(pid, start)?;
         // By its full path, started in System32 (family fix 2026-10-23).
         let launch = || crate::host::explorer_command().and_then(|mut c| spawn_apart(&mut c).map(|_| ()).map_err(|e| e.to_string()));
         explorer_back(pid, start, session, was_shell, &earlier, &crate::procs::list, &shell_pid, &|| std::thread::sleep(std::time::Duration::from_millis(100)), &launch)

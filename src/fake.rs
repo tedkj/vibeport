@@ -29,6 +29,8 @@ pub struct FakeState {
     pub end_error: Option<String>,
     /// What Restart Explorer answers instead of Ok.
     pub restart_error: Option<String>,
+    /// How long Restart Explorer takes (ms).
+    pub restart_ms: u64,
     pub ended: Vec<(u32, u64)>,
     pub restarted: Vec<(u32, u64)>,
     pub facts_asked: Vec<u32>,
@@ -277,6 +279,8 @@ impl Os for FakeOs {
     }
 
     fn restart_explorer(&self, pid: u32, start: u64) -> Result<(), String> {
+        let ms = self.st.lock().unwrap().restart_ms;
+        std::thread::sleep(std::time::Duration::from_millis(ms));
         let mut s = self.st.lock().unwrap();
         if let Some(e) = s.restart_error.clone() {
             return Err(e);

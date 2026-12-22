@@ -440,6 +440,16 @@ pub fn facts_with(pid: u32, start: u64, want: Want) -> Facts {
 /// held: a process can mark itself critical after its facts were read, and ending it then would
 /// stop the computer. It is ended only when that read says it is not critical.
 pub fn end(pid: u32, start: u64) -> Result<(), String> {
+    end_with(pid, start, 1)
+}
+
+/// `end` for Restart Explorer, with the exit code of a crash: Windows starts the shell again by
+/// itself after one, but takes code 1 as an exit somebody wanted and leaves the desktop gone.
+pub fn end_explorer(pid: u32, start: u64) -> Result<(), String> {
+    end_with(pid, start, 0xFFFF_FFFF)
+}
+
+fn end_with(pid: u32, start: u64, code: u32) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
     let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE) else {
@@ -459,7 +469,7 @@ pub fn end(pid: u32, start: u64) -> Result<(), String> {
     if let Some(why) = critical_refusal(break_on_termination(&h).or_else(|| open(pid, PROCESS_QUERY_INFORMATION).and_then(|h2| break_on_termination(&h2)))) {
         return Err(why.into());
     }
-    if unsafe { TerminateProcess(h.0, 1) } == 0 {
+    if unsafe { TerminateProcess(h.0, code) } == 0 {
         return Err(format!("Windows refused: {}", std::io::Error::last_os_error()));
     }
     if unsafe { WaitForSingleObject(h.0, 3000) } != WAIT_OBJECT_0 {

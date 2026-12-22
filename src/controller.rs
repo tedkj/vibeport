@@ -294,6 +294,8 @@ pub struct App {
     /// a share that does not answer). Exit waits for it (`close_prefs`).
     prefs_tx: RefCell<Option<mpsc::Sender<PrefsChange>>>,
     prefs_thread: RefCell<Option<std::thread::JoinHandle<()>>>,
+    /// Restart Explorer's thread: exit waits for it (`finish_restart`).
+    restart_thread: RefCell<Option<std::thread::JoinHandle<()>>>,
     pumping: Cell<bool>,
     check_rows: Rc<VecModel<CheckRow>>,
     check_timer: Timer,
@@ -365,6 +367,7 @@ impl App {
             windows_dir,
             prefs_tx: RefCell::new(None),
             prefs_thread: RefCell::new(None),
+            restart_thread: RefCell::new(None),
             pumping: Cell::new(false),
             check_rows: Rc::new(VecModel::default()),
             check_timer: Timer::default(),
@@ -604,6 +607,15 @@ impl App {
             let _ = tx.send(());
         });
         let _ = rx.recv_timeout(limit);
+    }
+
+    /// At exit: a Restart Explorer still under way is waited for, so closing the window never
+    /// leaves the PC without its desktop and taskbar (Explorer ended, and nobody left to start it
+    /// again). Its own waits bound this one (`os::explorer_back`: a few seconds as a rule, about 45 at most).
+    pub fn finish_restart(&self) {
+        if let Some(h) = self.restart_thread.borrow_mut().take() {
+            let _ = h.join();
+        }
     }
 
     fn show_prefs(&self) {
@@ -1359,6 +1371,7 @@ impl App {
             ui.set_confirm_open(false);
         }
         self.st.borrow_mut().acting = true;
+        let restart = matches!(action, Action::Explorer { .. });
         let (os, inbox, wake) = (self.svc.os.clone(), self.inbox.clone(), self.svc.wake.clone());
         let work = move || {
             let d = match action {
@@ -1375,7 +1388,10 @@ impl App {
             }
             self.pump();
         } else {
-            std::thread::spawn(work);
+            let h = std::thread::spawn(work);
+            if restart {
+                *self.restart_thread.borrow_mut() = Some(h);
+            }
         }
         self.rebuild();
     }

@@ -158,6 +158,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ran = ui.run();
     app.close_prefs(); // the changes of the last moments, still on their way to disk (bounded)
+    app.finish_restart(); // a Restart Explorer under way: never leave without the desktop back
     APP.with(|a| *a.borrow_mut() = None);
     ran
 }
