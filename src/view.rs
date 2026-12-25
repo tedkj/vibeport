@@ -214,6 +214,14 @@ pub fn sort(lines: &mut [Line], col: Col, asc: bool) {
     lines.sort_by(|a, b| order(a, b, col, asc));
 }
 
+/// The window refreshes every second. Keep one set of endpoint and process names
+/// for both the table and the detail panel, regardless of the order on screen.
+pub(crate) fn sorted_rows(lines: &[Line], col: Col, asc: bool, keep: impl Fn(&Line) -> bool) -> Vec<&Line> {
+    let mut shown: Vec<_> = lines.iter().filter(|l| keep(l)).collect();
+    shown.sort_by(|a, b| order(a, b, col, asc));
+    shown
+}
+
 fn port_cells(port: u16, proto: Proto) -> (String, String) {
     (port.to_string(), wellknown::name(port, proto).unwrap_or("").to_string())
 }

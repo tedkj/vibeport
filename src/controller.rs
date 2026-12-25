@@ -1676,8 +1676,7 @@ impl App {
             let open: Vec<&Line> = lines.iter().filter(|l| l.mark != Mark::Closed).collect();
             let running = st.procs.keys().filter(|p| **p != 0).count();
             let summary = view::summary(&open, running);
-            let mut shown: Vec<Line> = lines.iter().filter(|l| view::passes(l, &st.toggles, &st.filter)).cloned().collect();
-            view::sort(&mut shown, st.col, st.asc);
+            let shown = view::sorted_rows(&lines, st.col, st.asc, |l| view::passes(l, &st.toggles, &st.filter));
             let frame: Vec<Key> = shown.iter().map(|l| l.key).collect();
             let rows: Vec<PortRow> = shown.iter().enumerate().map(|(i, l)| view::row(l, i, st.selected == Some(l.key))).collect();
             let total = open.len();
@@ -2090,13 +2089,12 @@ impl App {
         } else {
             self.facts_lines(&mut d, pid, start, alive);
         }
-        let mut mine: Vec<Line> = lines.iter().filter(|l| l.key.pid == pid && l.key.start == start).cloned().collect();
-        view::sort(&mut mine, Col::LocalPort, true);
+        let mine = view::sorted_rows(lines, Col::LocalPort, true, |l| l.key.pid == pid && l.key.start == start);
         d.endpoints_title = s(format!("ENDPOINTS · {}", mine.iter().filter(|l| l.mark != Mark::Closed).count()));
         if mine.len() > ENDPOINTS_SHOWN {
             d.endpoints_more = s(format!("+{} more", mine.len() - ENDPOINTS_SHOWN));
         }
-        let eps = mine.iter().take(ENDPOINTS_SHOWN).map(view::endpoint_line).collect();
+        let eps = mine.into_iter().take(ENDPOINTS_SHOWN).map(view::endpoint_line).collect();
         let sel = {
             let st = self.st.borrow();
             st.selected.and_then(|k| st.tracker.get(&k)).map(|r| r.ep)
