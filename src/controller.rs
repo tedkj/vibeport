@@ -180,6 +180,15 @@ impl Inbox {
     }
 }
 
+fn refused_bind_note(reserve: Option<&Reserve>) -> String {
+    match reserve {
+        None => "Checking whether Windows reserves it…".into(),
+        Some(Reserve::Unknown(e)) => format!("Whether Windows reserves it could not be read ({}): a reservation there would explain it.", crate::procs::clean(e)),
+        Some(Reserve::No) => "No reserved range holds it: another program holds it exclusively, or a policy blocks it.".into(),
+        Some(Reserve::Yes { .. }) => "Windows reserves this port.".into(),
+    }
+}
+
 /// The last test bind of the port asked about.
 #[derive(Clone, Debug, Default)]
 struct Bound {
@@ -1943,15 +1952,8 @@ impl App {
             }
             let refused = failed(Bind::Forbidden);
             if !refused.is_empty() {
-                // Only the refused protocol's own lists can explain it (TCP: UDP is never bound).
-                let unread = states.iter().filter(|x| x.bind == Some(Bind::Forbidden)).find_map(|x| match &x.reserve {
-                    Some(Reserve::Unknown(e)) => Some(crate::procs::clean(e)),
-                    _ => None,
-                });
-                let sub = match unread {
-                    Some(e) => format!("Whether Windows reserves it could not be read ({e}): a reservation there would explain it."),
-                    None => "No reserved range holds it: another program holds it exclusively, or a policy blocks it.".into(),
-                };
+                // Only TCP is bound. A refusal can arrive before its reservation lists.
+                let sub = refused_bind_note(states.iter().find(|x| x.bind == Some(Bind::Forbidden)).and_then(|x| x.reserve.as_ref()));
                 return PortAnswer { shown: true, title, main: s(format!("Windows refuses port {port} for {refused}: binding it fails with WinError 10013 (access forbidden).")), sub: s(sub), ..PortAnswer::default() };
             }
             let out: Vec<&&Line> = open.iter().filter(|l| l.ep.remote.is_some_and(|r| r.port() == port)).collect();
