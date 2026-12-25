@@ -1330,7 +1330,7 @@ fn private_cmdline(facts: &Facts) -> Option<(String, usize)> {
 
 /// What is known of one protocol's port: who has it, whether Windows reserves it, whether it is in
 /// the dynamic range, and what a real bind said when one was made (`port --bind`, TCP only).
-fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool, bind: Option<&crate::reserved::Bind>) -> (J, &'static str) {
+fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool, bind: Option<&crate::reserved::Bind>) -> (J, bool) {
     use crate::reserved::Bind;
     let reserve = crate::reserved::reserve(snap, proto, port);
     let dynamic = crate::reserved::dynamic(snap, proto, port);
@@ -1376,7 +1376,7 @@ fn proto_state(snap: &Snapshot, proto: Proto, port: u16, in_use: bool, bind: Opt
         Some(Bind::Forbidden) => "forbidden",
         Some(Bind::Unknown(_)) => "unknown",
     };
-    (obj! { "status" => status, "in_use" => in_use, "reserved" => reserved, "dynamic" => dyn_j, "unread" => unread, "bind" => bind_word }, status)
+    (obj! { "status" => status, "in_use" => in_use, "reserved" => reserved, "dynamic" => dyn_j, "unread" => unread, "bind" => bind_word }, matches!(reserve, Reserve::Unknown(_)))
 }
 
 /// One owner of a port: a process with endpoints whose local port it is.
@@ -1457,9 +1457,9 @@ fn port(ports: &[u16], bind: bool, private: bool, svc: &Services) -> Result<J, F
         let in_use = |p: Proto| lines.iter().any(|l| l.ep.proto == p && l.ep.local.port() == n);
         // The window's bind (`Os::test_bind`, TCP only), when asked: one per port.
         let bound = bind.then(|| svc.os.test_bind(n));
-        let (tcp, tcp_status) = proto_state(&snap, Proto::Tcp, n, in_use(Proto::Tcp), bound.as_ref());
-        let (udp, udp_status) = proto_state(&snap, Proto::Udp, n, in_use(Proto::Udp), None);
-        said_all.push(port_sentence(n, &owners, (tcp_status, udp_status), &tcp, &udp));
+        let (tcp, tcp_unknown) = proto_state(&snap, Proto::Tcp, n, in_use(Proto::Tcp), bound.as_ref());
+        let (udp, udp_unknown) = proto_state(&snap, Proto::Udp, n, in_use(Proto::Udp), None);
+        said_all.push(port_sentence(n, &owners, tcp_unknown || udp_unknown, &tcp, &udp));
         out.push(obj! {
             "port" => u32::from(n),
             "owners" => owner_rows,
@@ -1475,7 +1475,7 @@ fn port(ports: &[u16], bind: bool, private: bool, svc: &Services) -> Result<J, F
 
 /// The summary's sentence for one port: its first owner (listening or not), else what Windows
 /// keeps.
-fn port_sentence(n: u16, owners: &[Owner], status: (&str, &str), tcp: &J, udp: &J) -> String {
+fn port_sentence(n: u16, owners: &[Owner], reservation_unknown: bool, tcp: &J, udp: &J) -> String {
     if let Some(o) = owners.first() {
         let who = said(o.name.as_deref(), o.pid);
         let more = match owners.len() - 1 {
@@ -1503,7 +1503,7 @@ fn port_sentence(n: u16, owners: &[Owner], status: (&str, &str), tcp: &J, udp: &
         (Some(k), Some(_)) => format!("Port {n}: no program here uses it; Windows reserves it for TCP and UDP ({k} range)."),
         (Some(k), None) => format!("Port {n}: no program here uses it; Windows reserves it for TCP ({k} range)."),
         (None, Some(k)) => format!("Port {n}: no program here uses it; Windows reserves it for UDP ({k} range)."),
-        (None, None) if status.0 == "unknown" || status.1 == "unknown" => format!("Port {n}: no program here uses it; whether Windows reserves it could not be read."),
+        (None, None) if reservation_unknown => format!("Port {n}: no program here uses it; whether Windows reserves it could not be read."),
         (None, None) => format!("Port {n}: no program here uses it, and Windows reserves it for neither TCP nor UDP."),
     }
 }

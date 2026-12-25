@@ -446,6 +446,9 @@ impl PortState {
             Some(Bind::InUse) => "in use (owner not visible)".into(),
             Some(Bind::Forbidden) => "refused (access forbidden)".into(),
             Some(Bind::Unknown(_)) => "unknown".into(),
+            // Only TCP has a real bind result. UDP also needs the reservation lists.
+            Some(Bind::Free) if self.proto == Proto::Udp && self.reserve.is_none() => "checking…".into(),
+            Some(Bind::Free) if self.proto == Proto::Udp && matches!(self.reserve, Some(Reserve::Unknown(_))) => "unknown".into(),
             Some(Bind::Free) => match &self.dynamic {
                 Some(Ok(Some(_))) => "dynamic range".into(),
                 _ => "free".into(),

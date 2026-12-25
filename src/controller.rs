@@ -171,6 +171,15 @@ struct Inbox {
     bind: Option<(u64, u16, [Bind; 2])>,
 }
 
+impl Inbox {
+    // A newer answer can already be waiting for the UI when an older worker finishes.
+    fn publish_bind(&mut self, seq: u64, port: u16, result: [Bind; 2]) {
+        if self.bind.as_ref().is_none_or(|(pending, _, _)| *pending < seq) {
+            self.bind = Some((seq, port, result));
+        }
+    }
+}
+
 /// The last test bind of the port asked about.
 #[derive(Clone, Debug, Default)]
 struct Bound {
@@ -865,7 +874,7 @@ impl App {
         let (os, inbox, wake) = (self.svc.os.clone(), self.inbox.clone(), self.svc.wake.clone());
         let work = move || {
             let r = [os.test_bind(port), Bind::Free];
-            inbox.lock().unwrap().bind = Some((seq, port, r));
+            inbox.lock().unwrap().publish_bind(seq, port, r);
             wake();
         };
         if self.svc.manual {
