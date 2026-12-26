@@ -2011,7 +2011,11 @@ impl App {
         wheres.dedup();
         let more_where = if wheres.len() > 3 { format!(" and {} more", wheres.len() - 3) } else { String::new() };
         let what = if listening { "listens on" } else { "uses it in" };
-        let others = if owners.len() > 1 { format!(" · {} more", view::plural(owners.len() - 1, "process uses it", "processes use it")) } else { String::new() };
+        let others = match owners.len() - 1 {
+            0 => String::new(),
+            1 => " · 1 more process uses it".to_owned(),
+            n => format!(" · {n} more processes use it"),
+        };
         let main = if *pid == 0 {
             format!("A connection its program has let go of ({}) {what} {}{more_where}{others}", ls[0].ep.state.map(|s| s.name()).unwrap_or_default(), wheres.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
         } else {
