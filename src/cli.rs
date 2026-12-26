@@ -105,9 +105,15 @@ const RUN_FILE_CAP: u64 = 16 * 1024 * 1024;
 /// Windows' default dynamic range starts here (16 384 ports).
 const DEFAULT_DYNAMIC: u16 = 49152;
 
+// Keep one copy of the key allocation code for all report fields.
+#[inline(never)]
+fn report_key(name: &str) -> String {
+    name.to_owned()
+}
+
 /// An object in the order written.
 macro_rules! obj {
-    ($($k:literal => $v:expr),* $(,)?) => { J::Obj(vec![$(($k.to_string(), J::from($v))),*]) };
+    ($($k:literal => $v:expr),* $(,)?) => { J::Obj(vec![$((report_key($k), J::from($v))),*]) };
 }
 
 // ---------- the command table (what the parser takes and help says) ----------

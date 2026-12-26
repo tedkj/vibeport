@@ -1909,21 +1909,19 @@ impl App {
 
     /// The card's words: who has the port here, or (nobody) whether Windows keeps it.
     fn owner_answer(&self, port: u16, open: &[&Line], states: &[PortState]) -> PortAnswer {
-        let mut owners: Vec<(u32, u64, String, Vec<&Line>)> = Vec::new();
+        let mut owners: Vec<(u32, u64, &str, Vec<&Line>)> = Vec::new();
         for l in open.iter().filter(|l| l.ep.local.port() == port) {
             match owners.iter_mut().find(|o| o.0 == l.key.pid && o.1 == l.key.start) {
                 Some(o) => o.3.push(l),
-                None => owners.push((l.key.pid, l.key.start, l.name.clone(), vec![l])),
+                None => owners.push((l.key.pid, l.key.start, &l.name, vec![l])),
             }
         }
-        // Listeners first, then by name (a total order: pid and start end it).
-        owners.sort_by(|a, b| {
-            let la = a.3.iter().any(|l| l.ep.listening());
-            let lb = b.3.iter().any(|l| l.ep.listening());
-            lb.cmp(&la).then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase())).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1))
+        // The card only shows the first owner: listeners first, then name, PID and start.
+        let first = owners.iter().map(|o| (o, o.3.iter().any(|l| l.ep.listening()))).min_by(|(a, la), (b, lb)| {
+            lb.cmp(la).then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase())).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1))
         });
         let title = s(format!("PORT {port}"));
-        let Some((pid, start, name, ls)) = owners.first() else {
+        let Some(((pid, start, name, ls), listening)) = first else {
             // Nobody here has it: does Windows keep it?
             let reserved: Vec<(Proto, Reserve)> = states.iter().filter_map(|x| x.reserve.clone().filter(|r| matches!(r, Reserve::Yes { .. })).map(|r| (x.proto, r))).collect();
             if let Some((_, Reserve::Yes { range, v4, v6 })) = reserved.first() {
@@ -2008,7 +2006,6 @@ impl App {
                 ..PortAnswer::default()
             };
         };
-        let listening = ls.iter().any(|l| l.ep.listening());
         let mut wheres: Vec<String> = ls.iter().map(|l| format!("{} {}", if l.ep.v6() { format!("{}v6", l.ep.proto.name()) } else { l.ep.proto.name().to_string() }, crate::tables::addr_text(l.ep.local))).collect();
         wheres.sort();
         wheres.dedup();
